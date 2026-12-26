@@ -1,0 +1,207 @@
+# Contrato de colunas do dataset ans/nip: demandas dos consumidores registradas na ANS (Notificação de Intermediação Preliminar, NIP): uma linha por demanda (`pda-013-demandas_dos_consumidores_nip-<AAAA>.csv`)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (UTF-8, ponto e vírgula, aspas duplas nos textos).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "nip"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "numero_demanda"
+nome_na_fonte = ["NR_DEMANDA"]
+tipo = "int64"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Identificador único da demanda na ANS. É a chave do dataset."
+
+[[coluna]]
+nome = "data_abertura_demanda"
+nome_na_fonte = ["DT_ABERTURA_DEMANDA"]
+tipo = "date"
+formato = "ymd"
+obrigatoria = true
+descricao = "Data em que a demanda foi registrada na ANS."
+
+[[coluna]]
+nome = "ano_referencia"
+nome_na_fonte = ["ANO_REFERENCIA"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+descricao = "Ano de referência do registro da demanda (o do arquivo)."
+
+[[coluna]]
+nome = "mes_referencia"
+nome_na_fonte = ["MES_REFERENCIA"]
+tipo = "int32"
+unidade = "mês"
+obrigatoria = true
+descricao = "Mês de referência do registro da demanda, de 1 a 12."
+
+[[coluna]]
+nome = "situacao_demanda"
+nome_na_fonte = ["SITUACAO_DEMANDA"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Último evento realizado na demanda (cerca de 40 valores, que mudam ao longo dos anos)."
+
+[[coluna]]
+nome = "forma_contato_ans"
+nome_na_fonte = ["FORMA_CONTATO_ANS"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Meio pelo qual a demanda chegou à ANS (`Telefone`, `Site`, `E-Mail`, `Carta/Ofício`...)."
+
+[[coluna]]
+nome = "assunto"
+nome_na_fonte = ["ASSUNTO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Classificação da demanda na árvore temática da ANS (eixo >> tema >> subtema >> divisão), concatenada."
+
+[[coluna]]
+nome = "registro_operadora"
+nome_na_fonte = ["REGISTRO_OPERADORA"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 6
+chave_cruzamento = true
+descricao = "Registro da operadora na ANS, 6 dígitos com zeros à esquerda, como texto; nulo em uma parte pequena das demandas."
+
+[[coluna]]
+nome = "razao_social_operadora"
+nome_na_fonte = ["RAZÃO_SOCIAL_OPERADORA", "RAZAO_SOCIAL_OPERADORA", "RAZÃO SOCIAL_OPERADORA"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Razão social da operadora."
+
+[[coluna]]
+nome = "modalidade_operadora"
+nome_na_fonte = ["MODALIDADE_OPERADORA"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Modalidade da operadora (`Medicina de Grupo`, `Cooperativa Médica`, `Autogestão`...)."
+
+[[coluna]]
+nome = "tipo_plano_contratado"
+nome_na_fonte = ["TIPO_PLANO_CONTRATADO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Tipo de plano contratado pelo beneficiário (`Individual ou Familiar`, `Coletivo Empresarial`, `Coletivo por Adesão`)."
+
+[[coluna]]
+nome = "epoca_adesao_plano"
+nome_na_fonte = ["EPOCA_ADESAO_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Se o plano foi contratado antes ou depois de 1999 (`ANTERIOR A 1999`, `POSTERIOR A 1999`; `-` quando não se sabe)."
+
+[[coluna]]
+nome = "tipos_coberturas_contratadas"
+nome_na_fonte = ["TIPOS_COBERTURAS_CONTRATADAS"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Cobertura contratada pelo beneficiário (segmentação do plano, por exemplo `Ambulatorial + Hospitalar c/ Obstetrícia (A) + (H) + (OB)`)."
+
+[[coluna]]
+nome = "idade_beneficiario"
+nome_na_fonte = ["IDADE_BENEFICIARIO"]
+tipo = "int32"
+unidade = "anos"
+descricao = "Dado pessoal: idade do beneficiário na abertura da demanda, calculada pela ANS a partir da data de nascimento (que não é publicada); `-1` e nulo quando não se sabe."
+
+[[coluna]]
+nome = "sexo_beneficiario"
+nome_na_fonte = ["SEXO_BENEFICIARIO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível (quase-identificador do beneficiário): sexo do beneficiário (`F`, `M`; `S` aparece em 2026)."
+
+[[coluna]]
+nome = "uf_beneficiario"
+nome_na_fonte = ["UF_BENEFICIARIO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível (quase-identificador do beneficiário): sigla da UF de domicílio do beneficiário."
+
+[[coluna]]
+nome = "municipio_beneficiario"
+nome_na_fonte = ["MUNICIPIO_BENEFICIARIO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível (quase-identificador do beneficiário): nome do município de domicílio do beneficiário, em maiúsculas e sem acento."
+
+[[coluna]]
+nome = "uf_local_atendimento"
+nome_na_fonte = ["UF_LOCAL_ATENDIMENTO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Sigla da UF onde o consumidor precisou de atendimento; nulo na maior parte das demandas."
+
+[[coluna]]
+nome = "municipio_local_atendimento"
+nome_na_fonte = ["MUNICIPIO_LOCAL_ATENDIMENTO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Nome do município onde o consumidor precisou de atendimento (a fonte o preenche com espaços até 100 caracteres; o contrato os apara)."
+
+[[coluna]]
+nome = "codigo_municipio_local_atendimento_ibge_6_digitos"
+nome_na_fonte = ["CD_MUNICIPIO_LOCAL_ATENDIMENTO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Código IBGE do município do atendimento, 6 dígitos (sem o dígito verificador), como texto."
+
+[[coluna]]
+nome = "classificacao_nip"
+nome_na_fonte = ["CLASSIFICACAO_NIP"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Classificação atribuída à demanda na fase pré-processual (`INATIVA`, `RVE`, `NA`, `NP`, `NÚCLEO`, `EM ANDAMENTO`, `EXCEÇÃO`)."
+
+[[coluna]]
+nome = "natureza_nip"
+nome_na_fonte = ["NATUREZA_NIP"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Natureza da demanda NIP: `Assistencial` ou `Não Assistencial`; nulo nos anos em que a coluna não era preenchida."
+
+[[coluna]]
+nome = "situacao_nip"
+nome_na_fonte = ["SITUACAO_NIP"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Situação atual da demanda NIP (por exemplo `Finalizada - NIP Assistencial Inativa`, `Em Cobrança`)."
+
+[[coluna]]
+nome = "data_auto"
+nome_na_fonte = ["DT_AUTO"]
+tipo = "date"
+formato = "ymd"
+descricao = "Data da lavratura do auto de infração; nulo quando não houve auto."
+
+[[coluna]]
+nome = "status_auto"
+nome_na_fonte = ["STATUS_AUTO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Status do auto de infração (`Finalizado`, `Anulado`, `Vinculado`...); nulo quando não houve auto."
+
+[[coluna]]
+nome = "numero_processo"
+nome_na_fonte = ["NR_PROCESSO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Número do processo administrativo (17 dígitos), como texto; nulo quando não há processo."
+
+[[coluna]]
+nome = "resposta_beneficiario"
+nome_na_fonte = ["RESPOSTA_BENEFICIARIO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Se o beneficiário respondeu que a demanda foi resolvida (`Sim, resolvido`, `Não resolvido`, `Ausência de resposta`...); nulo quando não houve consulta."

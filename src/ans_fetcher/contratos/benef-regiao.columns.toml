@@ -1,0 +1,123 @@
+# Contrato de colunas do dataset ans/benef-regiao: beneficiários por região geográfica: contagens por competência, UF, capital, região metropolitana, plano e faixa etária, um trimestre por membro do ZIP (`tb_br_AAMM.csv`)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (ASCII, ponto e vírgula, CRLF, sem aspas).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "benef-regiao"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "competencia"
+nome_na_fonte = ["ID_CMPT"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Competência do arquivo (`AAAA-MM`). É a chave de partição `competencia` (vem do nome do membro do ZIP): como o valor é igual ao da partição, o Parquet não o repete."
+
+[[coluna]]
+nome = "codigo_sexo"
+nome_na_fonte = ["SEXO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Sexo do beneficiário: `M` (masculino) ou `F` (feminino); o dicionário da fonte também prevê `0` (não informado)."
+
+[[coluna]]
+nome = "tipo_vigencia_plano"
+nome_na_fonte = ["TP_VIGENCI"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Época do contrato: `A` (anterior à Lei 9.656/1998) ou `P` (posterior)."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["SG_UF"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Sigla da UF (inclui `EX` exterior e `XX` não identificado)."
+
+[[coluna]]
+nome = "codigo_capital"
+nome_na_fonte = ["CD_CAPITAL"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Código IBGE (6 dígitos, sem o dígito verificador) da capital, como texto; `000000` quando o beneficiário não é da capital."
+
+[[coluna]]
+nome = "codigo_regiao_metropolitana"
+nome_na_fonte = ["CD_RM"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Código da região metropolitana (5 caracteres), como texto; `00000` quando não é de região metropolitana e `XXXXX` quando não se identifica."
+
+[[coluna]]
+nome = "codigo_abrangencia"
+nome_na_fonte = ["CD_ABRG"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Abrangência do plano: 1 nacional, 2 grupo de estados, 3 estadual, 4 grupo de municípios, 5 municipal, 6 outra, 0 não informado."
+
+[[coluna]]
+nome = "codigo_contratacao"
+nome_na_fonte = ["CD_CONTR"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Tipo de contratação: 1 individual ou familiar, 2 coletivo empresarial, 3 coletivo por adesão, 4 coletivo não identificado, 0 não informado."
+
+[[coluna]]
+nome = "codigo_segmentacao"
+nome_na_fonte = ["CD_SEGMENT"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Segmentação do plano, em dois dígitos: 01 e 08 ambulatorial; 02, 03, 09, 10, 11 e 15 hospitalar; 06, 07, 12, 13 e 14 hospitalar e ambulatorial; 05 referência; 04 odontológico; 99 informado incorretamente; 00 não informado."
+
+[[coluna]]
+nome = "codigo_modalidade"
+nome_na_fonte = ["MODALIDADE"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Modalidade da operadora: 24 autogestão, 22 cooperativa médica, 27 filantropia, 25 e -1 medicina de grupo, 28 e 29 seguradora especializada em saúde, 23 cooperativa odontológica, 26 odontologia de grupo, 21 administradora, 55 administradora de benefícios."
+
+[[coluna]]
+nome = "codigo_faixa_etaria"
+nome_na_fonte = ["CD_FAIXA_E"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Faixa etária, em dois dígitos: 00 até 1 ano, 01 de 1 a 4 anos, 02 de 5 a 9... até 26 e 27 (80 anos ou mais); 99 inconsistente. Os códigos 04 a 25 agrupam de dois em dois."
+
+[[coluna]]
+nome = "beneficiarios_total"
+nome_na_fonte = ["NR_BENEF_T"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Quantidade total de beneficiários da combinação de colunas da linha."
+
+[[coluna]]
+nome = "beneficiarios_medico_hospitalar"
+nome_na_fonte = ["NR_BENEF_M"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Beneficiários de plano médico-hospitalar."
+
+[[coluna]]
+nome = "beneficiarios_odontologico"
+nome_na_fonte = ["NR_BENEF_O"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Beneficiários de plano exclusivamente odontológico."

@@ -1,0 +1,39 @@
+# Contrato de colunas do dataset ans/hc-ressarcimento: percentual histórico de cobrança (%HC) do ressarcimento ao SUS, por operadora e mês (`HC_<AAAA>.csv`)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (ASCII, ponto e vírgula, aspas duplas nos códigos, vírgula decimal).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "hc-ressarcimento"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "codigo_operadora"
+nome_na_fonte = ["CD_OPERADORA"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 6
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Registro da operadora na ANS, 6 dígitos com zeros à esquerda, como texto (a fonte omite o zero à esquerda em alguns registros: `05193`). Operadoras não odontológicas."
+
+[[coluna]]
+nome = "competencia"
+nome_na_fonte = ["COMPETENCIA"]
+tipo = "date"
+formato = "aaaamm"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Mês de referência (`AAAAMM` na fonte), como o primeiro dia do mês."
+
+[[coluna]]
+nome = "percentual_hc"
+nome_na_fonte = ["PORCENTAGEM_HC"]
+tipo = "decimal(5,2)"
+separador_decimal = ","
+unidade = "%"
+obrigatoria = true
+descricao = "Percentual histórico de cobrança (%HC) da operadora no mês, calculado conforme a INC 5/2011 da DIOPE e da DIDES, com base no histórico individual da operadora; vírgula decimal na fonte."

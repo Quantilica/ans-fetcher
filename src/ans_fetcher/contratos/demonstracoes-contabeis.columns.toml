@@ -1,0 +1,70 @@
+# Contrato de colunas do dataset ans/demonstracoes-contabeis: demonstrações contábeis das operadoras (DIOPS): saldo de cada conta do Plano de Contas por operadora e trimestre (`<n>T<AAAA>.csv`, dentro do ZIP)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (duas eras, duas codificações e três formatos de data: UTF-8 até 2006 e desde 2021-T4 (com exceções), Latin-1 de 2007 a 2021-T3; 5 colunas até 2021-T3 e 6 desde 2021-T4).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "demonstracoes-contabeis"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "data_referencia"
+nome_na_fonte = ["DATA"]
+tipo = "date"
+formato = ["ymd", "dmy"]
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Data do início do trimestre dos dados (DIOPS) da operadora, o primeiro dia do trimestre. A fonte a escreve de três jeitos (`AAAA-MM-DD`, `DD/MM/AAAA` e `AAAA/MM/DD`, com e sem aspas); o contrato lê os três."
+
+[[coluna]]
+nome = "registro_operadora"
+nome_na_fonte = ["REG_ANS"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 6
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Registro da operadora na ANS, 6 dígitos com zeros à esquerda, como texto. A fonte o escreve sem os zeros (`27`) em alguns trimestres (2017) e com eles (`000027`) nos demais; o contrato completa os zeros."
+
+[[coluna]]
+nome = "codigo_conta_contabil"
+nome_na_fonte = ["CD_CONTA_CONTABIL"]
+tipo = "string"
+limpeza = "aparar"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código de até 9 dígitos da conta contábil do Plano de Contas em vigor (o plano de contas muda de composição ao longo dos anos), como texto."
+
+[[coluna]]
+nome = "descricao_conta"
+nome_na_fonte = ["DESCRICAO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Descrição da conta contábil. O texto de uma mesma conta varia de trimestre em trimestre (maiúsculas, espaços no fim, grafia)."
+
+[[coluna]]
+nome = "saldo_inicial"
+nome_na_fonte = ["VL_SALDO_INICIAL"]
+tipo = "decimal(18,2)"
+separador_decimal = ","
+unidade = "R$"
+descricao = "Saldo inicial da conta no trimestre, em reais. Só existe a partir de `2021-T4`; antes, a coluna não está no arquivo e fica fora do Parquet (listada em `quantilica.missing_columns`)."
+
+[[coluna]]
+nome = "saldo_final"
+nome_na_fonte = ["VL_SALDO_FINAL"]
+tipo = "decimal(18,2)"
+separador_decimal = ","
+unidade = "R$"
+obrigatoria = true
+descricao = "Saldo final da conta no trimestre, em reais (negativo para saldo credor ou dedutivo, com vírgula decimal)."
+
+[[coluna]]
+nome = "data_carga"
+nome_na_fonte = ["DT_CARGA"]
+tipo = "timestamp"
+formato = "dmy_hms"
+descricao = "Instante em que a ANS carregou o arquivo (`DD/MM/AAAA HH:MM:SS`). Só o ZIP de `2017-T3` traz esta coluna; nos demais, ela não existe."

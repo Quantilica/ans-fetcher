@@ -1,0 +1,158 @@
+# Contrato de colunas do dataset ans/operadoras-ativas: Cadop: cadastro das operadoras de planos de saúde com registro ativo, uma linha por operadora (`Relatorio_cadop.csv`, regerado todo dia)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (UTF-8, ponto e vírgula, aspas duplas nos textos, CRLF).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "operadoras-ativas"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "registro_operadora"
+nome_na_fonte = ["REGISTRO_OPERADORA"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 6
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Registro da operadora na ANS, 6 dígitos com zeros à esquerda, como texto. É a chave do dataset."
+
+[[coluna]]
+nome = "cnpj"
+nome_na_fonte = ["CNPJ"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 14
+obrigatoria = true
+chave_cruzamento = true
+descricao = "CNPJ da operadora, 14 dígitos sem máscara, como texto."
+
+[[coluna]]
+nome = "razao_social"
+nome_na_fonte = ["RAZAO_SOCIAL"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Razão social da operadora."
+
+[[coluna]]
+nome = "nome_fantasia"
+nome_na_fonte = ["NOME_FANTASIA"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Nome fantasia da operadora; nulo quando a fonte não informa."
+
+[[coluna]]
+nome = "modalidade"
+nome_na_fonte = ["MODALIDADE"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Modalidade da operadora, pelo estatuto jurídico (por exemplo `Medicina de Grupo`, `Cooperativa Médica`, `Administradora de Benefícios`)."
+
+[[coluna]]
+nome = "logradouro"
+nome_na_fonte = ["LOGRADOURO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Logradouro do endereço da sede."
+
+[[coluna]]
+nome = "numero"
+nome_na_fonte = ["NUMERO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Número do endereço da sede (texto: `s/n`, `0000` e complementos aparecem aqui)."
+
+[[coluna]]
+nome = "complemento"
+nome_na_fonte = ["COMPLEMENTO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Complemento do endereço da sede."
+
+[[coluna]]
+nome = "bairro"
+nome_na_fonte = ["BAIRRO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Bairro do endereço da sede."
+
+[[coluna]]
+nome = "cidade"
+nome_na_fonte = ["CIDADE"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Cidade do endereço da sede."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["UF"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Sigla da UF do endereço da sede."
+
+[[coluna]]
+nome = "cep"
+nome_na_fonte = ["CEP"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "CEP do endereço da sede, 8 dígitos, como texto."
+
+[[coluna]]
+nome = "ddd"
+nome_na_fonte = ["DDD"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "DDD do telefone da operadora, como texto."
+
+[[coluna]]
+nome = "telefone"
+nome_na_fonte = ["TELEFONE"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível: telefone de contato da operadora, informado ao cadastro; pode ser o de uma pessoa (o representante). Como a fonte publica, em texto livre."
+
+[[coluna]]
+nome = "fax"
+nome_na_fonte = ["FAX"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível: fax de contato da operadora (texto livre, em geral o mesmo do telefone)."
+
+[[coluna]]
+nome = "endereco_eletronico"
+nome_na_fonte = ["ENDERECO_ELETRONICO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível: e-mail de contato da operadora; parte dos endereços é de uma pessoa (o nome do representante ou de um contador, ou um provedor gratuito)."
+
+[[coluna]]
+nome = "representante"
+nome_na_fonte = ["REPRESENTANTE"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal: nome do representante legal da operadora (pessoa física), como a fonte publica."
+
+[[coluna]]
+nome = "cargo_representante"
+nome_na_fonte = ["CARGO_REPRESENTANTE"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Dado pessoal possível: cargo do representante legal da operadora (`SÓCIO ADMINISTRADOR`, `DIRETOR`...). Em um registro de dezembro/2026 a fonte preencheu o campo com um CPF formatado em vez do cargo; o lake o espelha como veio."
+
+[[coluna]]
+nome = "regiao_comercializacao"
+nome_na_fonte = ["REGIAO_DE_COMERCIALIZACAO"]
+tipo = "int32"
+unidade = "região"
+descricao = "Região de comercialização da operadora, de 1 a 6 (Anexo I da RN 209/2009 da ANS); nulo quando a fonte não informa."
+
+[[coluna]]
+nome = "data_registro_ans"
+nome_na_fonte = ["DATA_REGISTRO_ANS"]
+tipo = "date"
+formato = "ymd"
+obrigatoria = true
+descricao = "Data do registro da operadora na ANS (`AAAA-MM-DD`)."

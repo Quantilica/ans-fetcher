@@ -1,0 +1,189 @@
+# Contrato de colunas do dataset ans/icb-beneficiarios: informações consolidadas de beneficiários (ICB): beneficiários de planos de saúde por operadora, município, sexo, faixa etária e plano, por competência e UF (`pda-024-icb-<UF>-AAAA_MM.csv`, dentro do ZIP)
+# Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
+# conversor grava (UTF-8, ponto e vírgula, aspas duplas em todos os textos).
+# Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
+# revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
+# colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
+
+[dataset]
+id = "icb-beneficiarios"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "competencia"
+nome_na_fonte = ["ID_CMPT_MOVEL"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Competência dos dados, no formato `AAAA-MM`. É a chave de partição `competencia`: como o valor é igual ao da partição, o Parquet não o repete."
+
+[[coluna]]
+nome = "codigo_operadora"
+nome_na_fonte = ["CD_OPERADORA"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 6
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Registro da operadora de plano de saúde na ANS, 6 dígitos com zeros à esquerda, como texto. Liga ao `registro_operadora` de `operadoras-ativas` e de `operadoras-canceladas`."
+
+[[coluna]]
+nome = "razao_social_operadora"
+nome_na_fonte = ["NM_RAZAO_SOCIAL"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Razão social da operadora."
+
+[[coluna]]
+nome = "cnpj_operadora"
+nome_na_fonte = ["NR_CNPJ"]
+tipo = "string"
+limpeza = "digitos"
+tamanho = 14
+chave_cruzamento = true
+descricao = "CNPJ da operadora, 14 dígitos sem máscara, como texto."
+
+[[coluna]]
+nome = "modalidade_operadora"
+nome_na_fonte = ["MODALIDADE_OPERADORA"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Modalidade da operadora, pelo estatuto jurídico (por exemplo `COOPERATIVA MÉDICA`, `MEDICINA DE GRUPO`, `AUTOGESTÃO`, `SEGURADORA ESPECIALIZADA EM SAÚDE`), em maiúsculas como a fonte publica."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["SG_UF"]
+tipo = "string"
+limpeza = "aparar"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Sigla da UF de residência do beneficiário. `XX` é o arquivo dos beneficiários sem UF identificada. Repete a partição `uf`."
+
+[[coluna]]
+nome = "codigo_municipio_ibge_6_digitos"
+nome_na_fonte = ["CD_MUNICIPIO"]
+tipo = "string"
+limpeza = "aparar"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do município de residência do beneficiário, 6 dígitos (sem o dígito verificador), como texto; `-1` quando o município não foi identificado (arquivo `XX`). Liga ao `codigo_municipio_ibge_6_digitos` de `ibge-referencia/municipios`."
+
+[[coluna]]
+nome = "nome_municipio"
+nome_na_fonte = ["NM_MUNICIPIO"]
+tipo = "string"
+limpeza = "aparar"
+descricao = "Nome do município de residência do beneficiário (`Não Identificado` quando o código é `-1`)."
+
+[[coluna]]
+nome = "sexo"
+nome_na_fonte = ["TP_SEXO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Sexo do beneficiário informado pela operadora ao SIB: `M` (masculino) ou `F` (feminino)."
+
+[[coluna]]
+nome = "faixa_etaria"
+nome_na_fonte = ["DE_FAIXA_ETARIA"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Faixa etária do beneficiário (`Menos de 1 ano`, `1 a 4 anos`, `5 a 9 anos`... `80 anos ou mais`; 19 faixas)."
+
+[[coluna]]
+nome = "faixa_etaria_reajuste"
+nome_na_fonte = ["DE_FAIXA_ETARIA_REAJ"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Faixa etária usada no reajuste do plano, a das dez faixas da Lei 9.656/1998 (`0 a 18 anos`... `59 anos ou mais`)."
+
+[[coluna]]
+nome = "codigo_plano"
+nome_na_fonte = ["CD_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Código do plano registrado ou cadastrado na ANS em que o beneficiário tem vínculo (texto livre de até 30 caracteres; `-1` quando não identificado). Com a operadora e a vigência, é a chave do cadastro de planos."
+
+[[coluna]]
+nome = "tipo_vigencia_plano"
+nome_na_fonte = ["TP_VIGENCIA_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Início da vigência do plano: `A` (anterior à Lei 9.656/1998) ou `P` (posterior, ou plano adaptado)."
+
+[[coluna]]
+nome = "tipo_contratacao_plano"
+nome_na_fonte = ["DE_CONTRATACAO_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Tipo de contratação do plano (`Individual ou Familiar`, `Coletivo Empresarial`, `Coletivo por Adesão`, combinações e `Não Identificado`)."
+
+[[coluna]]
+nome = "segmentacao_plano"
+nome_na_fonte = ["DE_SEGMENTACAO_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Segmentação assistencial do plano (`Ambulatorial`, `Hospitalar com obstetrícia`, `Odontológico`, `Referência`, combinações; 11 valores)."
+
+[[coluna]]
+nome = "abrangencia_geografica_plano"
+nome_na_fonte = ["DE_ABRG_GEOGRAFICA_PLANO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Abrangência geográfica do plano (`Nacional`, `Grupo de estados`, `Estadual`, `Grupo de municípios`, `Municipal`, `Outras` e `Não Identificado`)."
+
+[[coluna]]
+nome = "cobertura_assistencial"
+nome_na_fonte = ["COBERTURA_ASSIST_PLAN"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Tipo de cobertura: `Médico-hospitalar` (com ou sem cobertura odontológica) ou `Odontológico` (exclusivamente)."
+
+[[coluna]]
+nome = "tipo_vinculo"
+nome_na_fonte = ["TIPO_VINCULO"]
+tipo = "string"
+limpeza = "aparar"
+chave_cruzamento = true
+descricao = "Vínculo do beneficiário com o plano: `Titular`, `Dependente` ou `Não Informado`."
+
+[[coluna]]
+nome = "quantidade_beneficiarios_ativos"
+nome_na_fonte = ["QT_BENEFICIARIO_ATIVO"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Beneficiários ativos na competência, na combinação de colunas da linha."
+
+[[coluna]]
+nome = "quantidade_beneficiarios_aderidos"
+nome_na_fonte = ["QT_BENEFICIARIO_ADERIDO"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Beneficiários que aderiram ao plano na competência."
+
+[[coluna]]
+nome = "quantidade_beneficiarios_cancelados"
+nome_na_fonte = ["QT_BENEFICIARIO_CANCELADO"]
+tipo = "int32"
+unidade = "beneficiários"
+obrigatoria = true
+descricao = "Beneficiários cujo vínculo foi cancelado na competência."
+
+[[coluna]]
+nome = "data_carga"
+nome_na_fonte = ["DT_CARGA"]
+tipo = "date"
+formato = "ymd"
+obrigatoria = true
+descricao = "Data em que a ANS carregou a tabela (`AAAA-MM-DD`). Muda quando a ANS regera a competência."
