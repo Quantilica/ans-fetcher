@@ -1,4 +1,4 @@
-"""Onde cada conjunto do catálogo mora no servidor da ANS e como os nomes se escrevem.
+"""Onde cada conjunto mora no servidor da ANS e como os nomes se escrevem.
 
 A fonte é um índice Apache (autoindex) em ``/FTP/PDA/``, sem CKAN nem catálogo à
 parte: cada conjunto é uma pasta, e a listagem da pasta é o catálogo. Este módulo só
@@ -33,7 +33,7 @@ GRUPO_RESSARCIMENTO = "hc-ressarcimento"
 GRUPO_NIP = "nip"
 GRUPO_REGIAO = "benef-regiao"
 
-#: Os sete grupos do catálogo, em ordem de catálogo.
+#: Os sete grupos, em ordem de catálogo.
 GRUPOS_ICB = (
     GRUPO_ICB,
     GRUPO_ATIVAS,
@@ -76,8 +76,8 @@ PADRAO_RESSARCIMENTO = re.compile(r"^HC_(?P<ano>\d{4})\.csv$")
 
 #: As pastas que o PDA tinha na raiz em 26/12/2026. É a linha de base do alarme de
 #: "pasta nova" (``discover``): uma pasta fora desta lista é conjunto que a ANS passou a
-#: publicar. Só as sete do catálogo são coletadas; TISS, os arquivos do SIB e as demais ficam
-#: fora desta versão.
+#: publicar. Só as sete desta versão são coletadas; TISS, os arquivos do SIB e as demais
+#: ficam fora desta versão.
 PASTAS_DO_PDA = frozenset(
     {
         "IAP",

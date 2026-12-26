@@ -1,4 +1,4 @@
-"""Catálogo do ans-fetcher: sete conjuntos desta versão, um grupo (``dataset_id``) por
+"""Catálogo do ans-fetcher: sete conjuntos, um grupo (``dataset_id``) por
 conjunto.
 
 Cada grupo é um ``dataset_id`` (norma de identificadores): pasta do bruto, pasta do lake
@@ -25,7 +25,7 @@ que a ANS o publicar. Os três arquivos de nome fixo (a Cadop, regerada todo dia
 de beneficiários por região) não pedem listagem; ``quantilica ans discover`` confere que
 continuam lá.
 
-O TISS, o SIB e o RPC/NTRP ficam para uma versão futura (volume).
+O TISS, o SIB e o RPC/NTRP ficam para versões futuras (volume).
 """
 
 from __future__ import annotations
@@ -112,12 +112,17 @@ def resolve_group(group: str) -> list[str]:
     raise ValueError(f"Grupo desconhecido: {group!r}")
 
 
-def _entradas(grupo: str, client: _Cliente, base: str) -> list[DatasetEntry]:
+def _entradas(
+    grupo: str, client: _Cliente, base: str, falhas: dict[str, str] | None
+) -> list[DatasetEntry]:
     if grupo in (GRUPO_ATIVAS, GRUPO_CANCELADAS):
         return [entrada_cadop(grupo, base)]
     if grupo == GRUPO_REGIAO:
         return [entrada_benef_regiao(base)]
-    return descobrir(client, grupo, base).entradas
+    achados = descobrir(client, grupo, base, tolerar=falhas is not None)
+    if falhas is not None:
+        falhas.update(achados.falhas)
+    return achados.entradas
 
 
 def list_datasets(
@@ -125,6 +130,7 @@ def list_datasets(
     *,
     client: _Cliente | None = None,
     base: str = BASE_PDA,
+    falhas: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Entradas do catálogo, lidas da listagem do servidor.
 
@@ -133,11 +139,15 @@ def list_datasets(
         client: Cliente HTTP do SDK (``default_client()``); sem ele, o cliente padrão
             do ``quantilica-core``.
         base: Raiz do PDA (os testes apontam para um servidor falso).
+        falhas: Se dado, uma listagem que falha não interrompe: a causa entra aqui (a
+            chave é o grupo, ou ``<pasta>/<período>`` para um mês do ICB ou um ano das
+            demonstrações que não pôde ser lido) e os demais grupos e períodos seguem
+            listados. Sem ele, a primeira falha levanta ``DescobertaError``.
 
     Raises:
         ValueError: Grupo desconhecido.
         DescobertaError: A listagem não pôde ser lida (nunca devolve catálogo vazio em
-            silêncio).
+            silêncio), a não ser que ``falhas`` colete a causa.
     """
     if client is None:
         from quantilica.core.http import HttpClient
@@ -146,5 +156,10 @@ def list_datasets(
     grupos = list(GRUPOS_ICB) if group is None else resolve_group(group)
     entradas: list[dict[str, Any]] = []
     for grupo in grupos:
-        entradas.extend(e.to_dict() for e in _entradas(grupo, client, base))
+        try:
+            entradas.extend(e.to_dict() for e in _entradas(grupo, client, base, falhas))
+        except DescobertaError as exc:
+            if falhas is None:
+                raise
+            falhas[grupo] = str(exc)
     return entradas

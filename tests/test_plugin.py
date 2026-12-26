@@ -81,7 +81,7 @@ def test_discover_na_cli_fail_on_change_e_json(
     monkeypatch.setattr(
         discover,
         "discover",
-        lambda cl, **kw: original(cl, hoje=dt.date(2027, 4, 20), **kw),
+        lambda cl, **kw: original(cl, hoje=dt.date(2027, 5, 20), **kw),
     )
     texto = CliRunner().invoke(app, ["discover", "--fail-on-change"])
     assert texto.exit_code == 1

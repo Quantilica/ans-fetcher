@@ -249,39 +249,204 @@ def test_ano_novo_sem_o_primeiro_arquivo_nao_quebra_o_catalogo(
 
 
 def test_icb_de_2027_aparece_na_pasta_nova(servidor: FakeAns, cliente) -> None:
-    servidor.pages[f"/FTP/PDA/{PASTA_ICB}/"] = _pagina_com("icb_raiz.html", "202611/")
+    """A pasta ``202701/`` (um ano que o código nunca viu) entra sem editar o
+    catálogo."""
+    servidor.pages[f"/FTP/PDA/{PASTA_ICB}/"] = _pagina_com("icb_raiz.html", "202701/")
     servidor.pagina(
-        f"{PASTA_ICB}/202611",
+        f"{PASTA_ICB}/202701",
         [
-            (f"pda-024-icb-{uf}-2026_11.zip", "2027-01-07 10:31", "1M")
+            (f"pda-024-icb-{uf}-2027_01.zip", "2027-03-08 10:31", "1M")
             for uf in ("AC", "SP", "XX")
         ],
     )
     icb = list_datasets("icb-beneficiarios", client=cliente, base=servidor.pda)
-    assert (icb[-1]["year"], icb[-1]["month"]) == (2026, 11)
-    assert [e["uf"] for e in icb if e["month"] == 11 and e["year"] == 2026] == [
-        "AC",
-        "SP",
-        "XX",
+    assert (icb[-1]["year"], icb[-1]["month"]) == (2027, 1)
+    assert [e["id"] for e in icb[-3:]] == [
+        "icb-beneficiarios_2027-01-ac",
+        "icb-beneficiarios_2027-01-sp",
+        "icb-beneficiarios_2027-01-xx",
     ]
+    assert icb[-1]["url"].endswith("202701/pda-024-icb-XX-2027_01.zip")
+
+
+def test_pasta_de_2027_no_icb_nao_e_pasta_desconhecida(
+    servidor: FakeAns, cliente
+) -> None:
+    servidor.pages[f"/FTP/PDA/{PASTA_ICB}/"] = _pagina_com("icb_raiz.html", "202701/")
+    servidor.pagina(
+        f"{PASTA_ICB}/202701",
+        [("pda-024-icb-AC-2027_01.zip", "2027-03-08 10:31", "1M")],
+    )
+    achados = discover.listar_icb(cliente, servidor.pda)
+    assert achados.pastas_novas == [] and achados.nao_reconhecidos == []
+
+
+# --- a listagem que o leitor não entende, e a pasta-raiz vazia ----------------------
+
+PAGINA_PRE = (
+    "<html><body><h1>Index of /FTP/PDA/x</h1><pre>"
+    '<a href="?C=N;O=D">Name</a> <hr><a href="/FTP/PDA/">Parent Directory</a>\n'
+    '<a href="HC_2026.csv">HC_2026.csv</a> 2026-12-06 13:00  764K\n</pre></body></html>'
+)
+
+
+def test_formato_pre_e_erro_nao_lista_vazia(servidor: FakeAns, cliente) -> None:
+    servidor.pages["/FTP/PDA/hc_ressarcimento_sus/"] = PAGINA_PRE
+    with pytest.raises(
+        listagem.DescobertaError, match="links que o leitor não entende"
+    ):
+        listagem.listar(cliente, servidor.pda + "hc_ressarcimento_sus/")
+
+
+def test_pagina_com_tabela_mas_sem_pasta_mae_nem_ordenacao_nao_e_listagem(
+    servidor: FakeAns, cliente
+) -> None:
+    servidor.pages["/FTP/PDA/qualquer/"] = (
+        '<html><body>Index of /x<table><tr><td><a href="a.csv">a.csv</a></td>'
+        '<td align="right">2026-12-06 13:00  </td>'
+        '<td align="right">1K</td></tr></table>'
+        "</body></html>"
+    )
+    with pytest.raises(listagem.DescobertaError, match="não é uma listagem"):
+        listagem.listar(cliente, servidor.pda + "qualquer/")
+
+
+def test_pasta_vazia_vale_so_em_subpasta_de_periodo(servidor: FakeAns, cliente) -> None:
+    assert listagem.listar(cliente, servidor.pda + "demonstracoes_contabeis/2026/")
+    servidor.pagina("demonstracoes_contabeis/2027", [])
+    assert (
+        listagem.listar(cliente, servidor.pda + "demonstracoes_contabeis/2027/") == []
+    )
+    for pasta, grupo in (
+        (PASTA_ICB, "icb-beneficiarios"),
+        ("demonstracoes_contabeis", "demonstracoes-contabeis"),
+        ("demandas_dos_consumidores_nip", "nip"),
+        ("hc_ressarcimento_sus", "hc-ressarcimento"),
+        ("operadoras_de_plano_de_saude_ativas", "operadoras-ativas"),
+    ):
+        servidor.pagina(pasta, [])
+        with pytest.raises(listagem.DescobertaError, match="não lista nenhum item"):
+            discover.descobrir(cliente, grupo, servidor.pda)
+
+
+def test_grupo_sem_nenhum_nome_reconhecido_e_erro_mas_o_discover_relata(
+    servidor: FakeAns, cliente
+) -> None:
+    servidor.pagina(
+        "hc_ressarcimento_sus", [("tabela_2026.csv", "2026-12-06 13:00", "764K")]
+    )
+    with pytest.raises(
+        discover.DescobertaError, match="nenhum arquivo que o fetcher reconheça"
+    ):
+        discover.descobrir(cliente, "hc-ressarcimento", servidor.pda)
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert "hc_ressarcimento_sus/tabela_2026.csv" in relatorio.nao_reconhecidos
+    assert "hc_ressarcimento_sus (sem arquivos)" in relatorio.pastas_ausentes
+
+
+# --- um período ilegível: tolerado no sync, erro no discover ------------------------
+
+
+def test_mes_ilegivel_do_icb_so_derruba_os_outros_sem_tolerar(
+    servidor: FakeAns, cliente
+) -> None:
+    del servidor.pages[f"/FTP/PDA/{PASTA_ICB}/202203/"]
+    with pytest.raises(discover.DescobertaError, match="202203"):
+        discover.listar_icb(cliente, servidor.pda)
+    achados = discover.listar_icb(cliente, servidor.pda, tolerar=True)
+    assert list(achados.falhas) == [f"{PASTA_ICB}/202203"]
+    assert len(achados.entradas) == 65 * 28
+    assert not any(e.month == 3 and e.year == 2022 for e in achados.entradas)
+    with pytest.raises(discover.DescobertaError):
+        descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+
+
+def test_ano_ilegivel_das_demonstracoes_so_derruba_os_outros_sem_tolerar(
+    servidor: FakeAns, cliente
+) -> None:
+    servidor.manutencao.add("/FTP/PDA/demonstracoes_contabeis/2015/")
+    achados = discover.listar_contabeis(cliente, servidor.pda, tolerar=True)
+    assert list(achados.falhas) == ["demonstracoes_contabeis/2015"]
+    assert len(achados.entradas) == 103 - 4
+    with pytest.raises(discover.DescobertaError):
+        discover.listar_contabeis(cliente, servidor.pda)
+
+
+# --- o relógio das demonstrações e o arquivo parado ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("hoje", "esperado"),
+    [
+        (
+            dt.date(2023, 5, 2),
+            (2022, 3),
+        ),  # 4T2022 saiu com 122 dias: ainda não é atraso
+        (dt.date(2023, 5, 14), (2022, 3)),
+        (dt.date(2023, 5, 15), (2022, 4)),  # fim + 135 dias
+        (dt.date(2022, 7, 9), (2022, 1)),  # 1T2022 saiu com 85 dias; o limite é 100
+        (dt.date(2022, 7, 8), (2021, 4)),
+    ],
+)
+def test_quarto_trimestre_tem_prazo_maior(
+    hoje: dt.date, esperado: tuple[int, int]
+) -> None:
+    assert trimestre_esperado(hoje) == esperado
+
+
+def _com_arquivo_do_ano(servidor: FakeAns, pasta: str, nome: str, data: str) -> None:
+    servidor.pagina(pasta, [(nome, data, "764K")])
+
+
+def test_arquivo_do_ano_corrente_parado_e_acusado(servidor: FakeAns, cliente) -> None:
+    _com_arquivo_do_ano(
+        servidor, "hc_ressarcimento_sus", "HC_2026.csv", "2026-10-01 13:00"
+    )
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert relatorio.parados == [
+        {
+            "group": "hc-ressarcimento",
+            "id": "hc-ressarcimento_2026",
+            "modificado": "2026-10-01",
+            "dias": 86,
+        }
+    ]
+    assert relatorio.has_changes
+
+
+def test_arquivo_regravado_no_ciclo_mensal_nao_e_parado(
+    servidor: FakeAns, cliente
+) -> None:
+    # 45 dias é o limite: HC_2026 de 06/12 e NIP de 07/12 em 26/12 estão em dia
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert relatorio.parados == []
+    relatorio = descobrir_mudancas(
+        cliente, base=servidor.pda, hoje=dt.date(2027, 1, 20)
+    )
+    assert relatorio.parados == []  # em janeiro o arquivo do ano novo ainda nem existe
+
+
+def test_arquivo_do_ano_fechado_nao_conta_como_parado(
+    servidor: FakeAns, cliente
+) -> None:
+    """O ano corrente é 2027: os arquivos de 2026 (parados desde dezembro) não
+    entram."""
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=dt.date(2027, 6, 1))
+    assert relatorio.parados == []
+    assert {a["group"] for a in relatorio.atrasos} >= {"nip", "hc-ressarcimento"}
 
 
 @pytest.mark.parametrize(
     ("hoje", "icb", "trimestre", "ano"),
     [
         (dt.date(2026, 12, 26), (2026, 10), (2026, 2), 2026),
-        (dt.date(2027, 1, 1), (2026, 10), (2026, 2), 2026),  # 2026-T3 vence a 03/01
-        (
-            dt.date(2027, 1, 10),
-            (2026, 10),
-            (2026, 3),
-            2026,
-        ),  # ICB 2026-11 vence a 15/01
+        (dt.date(2027, 1, 1), (2026, 10), (2026, 2), 2026),  # 2026-T3 vence a 08/01
+        (dt.date(2027, 1, 10), (2026, 10), (2026, 3), 2026),  # ICB 2026-11 vence 15/01
         (dt.date(2027, 1, 20), (2026, 11), (2026, 3), 2026),
         (dt.date(2027, 3, 1), (2026, 12), (2026, 3), 2026),
-        (dt.date(2027, 4, 4), (2027, 1), (2026, 3), 2027),
-        (dt.date(2027, 4, 5), (2027, 1), (2026, 4), 2027),  # 2026-T4 vence a 05/04
-        (dt.date(2027, 4, 20), (2027, 2), (2026, 4), 2027),
+        (dt.date(2027, 5, 14), (2027, 2), (2026, 3), 2027),
+        (dt.date(2027, 5, 15), (2027, 2), (2026, 4), 2027),  # 2026-T4 vence a 15/05
+        (dt.date(2027, 5, 20), (2027, 3), (2026, 4), 2027),
         (dt.date(2027, 12, 31), (2027, 10), (2027, 2), 2027),
     ],
 )
@@ -304,14 +469,14 @@ def test_o_relogio_em_janeiro_de_2027_nao_acusa_atraso_de_quem_esta_em_dia(
 def test_atraso_da_ans_e_acusado_com_o_periodo_esperado(
     servidor: FakeAns, cliente
 ) -> None:
-    # 20/04/2027: a ANS já devia ter 2027-02 do ICB, o 2026-T4 e os arquivos de 2027
+    # 20/05/2027: a ANS já devia ter 2027-03 do ICB, o 2026-T4 e os arquivos de 2027
     relatorio = descobrir_mudancas(
-        cliente, base=servidor.pda, hoje=dt.date(2027, 4, 20)
+        cliente, base=servidor.pda, hoje=dt.date(2027, 5, 20)
     )
     por_grupo = {a["group"]: a for a in relatorio.atrasos}
     assert por_grupo["icb-beneficiarios"] == {
         "group": "icb-beneficiarios",
-        "esperado": "2027-02",
+        "esperado": "2027-03",
         "ultimo": "2026-10",
     }
     assert por_grupo["demonstracoes-contabeis"]["esperado"] == "2026-T4"

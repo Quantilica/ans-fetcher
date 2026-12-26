@@ -23,7 +23,6 @@ import datetime as dt
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,8 +34,6 @@ from .fontes import (
     ARQUIVO_FIXO,
     BASE_PDA,
     DOCUMENTACAO,
-    GRUPO_ATIVAS,
-    GRUPO_CANCELADAS,
     GRUPO_CONTABEIS,
     GRUPO_ICB,
     GRUPO_NIP,
@@ -71,8 +68,14 @@ logger = logging.getLogger("ans_fetcher.discover")
 #: 07/12/2026). O alarme de atraso espera a competência ``M`` até o dia 15 de ``M+2``.
 _ICB_DIA_LIMITE = 15
 #: Dias depois do fim do trimestre em que o alarme passa a esperar as demonstrações
-#: contábeis (medido em 2025 e 2026: 63 a 78 dias; 95 deixa folga).
-_DC_DIAS_LIMITE = 95
+#: contábeis, medidos nas listagens de 2020 a 2026 (data do arquivo menos o fim do
+#: trimestre): de 54 a 85 dias nos três primeiros trimestres (limite 100) e de 76 a 122
+#: dias no quarto (4T2022: 122; 4T2021: 101; limite 135).
+_DC_DIAS_LIMITE = {1: 100, 2: 100, 3: 100, 4: 135}
+#: Dias sem regravação a partir dos quais o arquivo do ano corrente do NIP e do
+#: ressarcimento é acusado como parado: os dois são regravados todo mês (HC_2026 em
+#: 06/12/2026 e NIP 2026 em 07/12/2026, com dados até o fim de novembro).
+_ANUAL_DIAS_PARADO = 45
 #: Mês do ano a partir do qual o alarme espera o arquivo do ano corrente do NIP e do
 #: ressarcimento (em janeiro só o ano anterior é esperado).
 _ANUAL_MES_LIMITE = 4
@@ -105,12 +108,19 @@ class Achados:
         pastas_novas: Subpastas que o código não conhece.
         repetidos: Períodos com mais de um arquivo na pasta (vale o de modificação mais
             recente); o texto traz os nomes.
+        falhas: Subpastas de período (um mês do ICB, um ano das demonstrações) que a
+            listagem não pôde ler, só com ``tolerar=True``: causa por caminho. Os outros
+            períodos seguem listados.
+        modificados: Data de modificação da listagem (``AAAA-MM-DD HH:MM``, hora do
+            servidor) de cada entrada, por id.
     """
 
     entradas: list[DatasetEntry] = field(default_factory=list)
     nao_reconhecidos: list[str] = field(default_factory=list)
     pastas_novas: list[str] = field(default_factory=list)
     repetidos: list[str] = field(default_factory=list)
+    falhas: dict[str, str] = field(default_factory=dict)
+    modificados: dict[str, str] = field(default_factory=dict)
 
     def somar(self, outro: Achados) -> None:
         """Junta os achados de outra pasta."""
@@ -118,6 +128,8 @@ class Achados:
         self.nao_reconhecidos.extend(outro.nao_reconhecidos)
         self.pastas_novas.extend(outro.pastas_novas)
         self.repetidos.extend(outro.repetidos)
+        self.falhas.update(outro.falhas)
+        self.modificados.update(outro.modificados)
 
 
 def _base(base: str) -> str:
@@ -138,10 +150,34 @@ def _avisar(achados: Achados) -> None:
         logger.warning("ans: pasta %s desconhecida: ignorada", caminho)
 
 
+def _listar_raiz(client: Any, url: str) -> list[ItemListagem]:
+    """A listagem da pasta-raiz de um grupo; vazia é erro.
+
+    A pasta de um grupo nunca está vazia (tem os períodos, ou o arquivo): uma lista
+    vazia é a página que mudou de formato ou o conjunto que saiu do ar, e devolvê-la
+    esvaziaria o grupo em silêncio. Vazia só vale numa subpasta de período (a do ano
+    novo, em janeiro).
+    """
+    itens = listar(client, url)
+    if not itens:
+        raise DescobertaError(f"a pasta {url} não lista nenhum item")
+    return itens
+
+
+def _periodo_ilegivel(
+    achados: Achados, chave: str, exc: DescobertaError, tolerar: bool
+) -> None:
+    """Anota a subpasta de período que não pôde ser lida, ou repassa o erro."""
+    if not tolerar:
+        raise exc
+    achados.falhas[chave] = str(exc)
+    logger.error("ans: %s: %s", chave, exc)
+
+
 # --- ICB: uma pasta por competência, um ZIP por UF --------------------------------
 
 
-def listar_icb(client: Any, base: str = BASE_PDA) -> Achados:
+def listar_icb(client: Any, base: str = BASE_PDA, *, tolerar: bool = False) -> Achados:
     """Os ZIPs do ICB: uma entrada por competência e UF (28 por mês, com ``XX``).
 
     Percorre a pasta do conjunto (as pastas ``AAAAMM/``) e cada pasta de competência
@@ -149,13 +185,19 @@ def listar_icb(client: Any, base: str = BASE_PDA) -> Achados:
     não é ``AAAAMM/`` nem ``dicionario/``, ou um ZIP que foge do padrão, é achado, não
     entrada.
 
+    Com ``tolerar``, uma competência cuja pasta não pôde ser lida (404, manutenção) vai
+    para ``Achados.falhas`` e as outras seguem: um mês ilegível não pode impedir o
+    ``sync`` de baixar os 65 restantes (em especial o mais novo). Sem ``tolerar``, o
+    erro sobe.
+
     Raises:
-        DescobertaError: A listagem não pôde ser lida.
+        DescobertaError: A pasta do conjunto não pôde ser lida ou está vazia (e, sem
+            ``tolerar``, qualquer competência).
     """
     raiz = f"{_base(base)}{PASTAS[GRUPO_ICB]}/"
     achados = Achados()
     meses: list[tuple[int, int]] = []
-    for item in listar(client, raiz):
+    for item in _listar_raiz(client, raiz):
         if item.nome == "dicionario/" or DOCUMENTACAO.match(item.nome):
             continue
         achado = _ICB_MES.match(item.nome)
@@ -166,7 +208,11 @@ def listar_icb(client: Any, base: str = BASE_PDA) -> Achados:
         else:
             achados.nao_reconhecidos.append(f"{PASTAS[GRUPO_ICB]}/{item.nome}")
     for ano, mes in sorted(meses):
-        achados.somar(_icb_do_mes(client, raiz, ano, mes))
+        try:
+            achados.somar(_icb_do_mes(client, raiz, ano, mes))
+        except DescobertaError as exc:
+            chave = f"{PASTAS[GRUPO_ICB]}/{ano:04d}{mes:02d}"
+            _periodo_ilegivel(achados, chave, exc, tolerar)
     _avisar(achados)
     return achados
 
@@ -183,15 +229,15 @@ def _icb_do_mes(client: Any, raiz: str, ano: int, mes: int) -> Achados:
             achados.nao_reconhecidos.append(caminho)
         else:
             uf = achado["uf"]
-            achados.entradas.append(
-                make_entry(
-                    GRUPO_ICB,
-                    name=f"Beneficiários consolidados {ano}-{mes:02d} {uf}",
-                    url=f"{raiz}{pasta}{item.nome}",
-                    ext="zip",
-                    periodo={"year": ano, "month": mes, "uf": uf},
-                )
+            entrada = make_entry(
+                GRUPO_ICB,
+                name=f"Beneficiários consolidados {ano}-{mes:02d} {uf}",
+                url=f"{raiz}{pasta}{item.nome}",
+                ext="zip",
+                periodo={"year": ano, "month": mes, "uf": uf},
             )
+            achados.entradas.append(entrada)
+            achados.modificados[entrada.id] = item.modificado
     achados.entradas.sort(key=lambda e: e.uf or "")
     return achados
 
@@ -214,20 +260,24 @@ def trimestre_do_nome(nome: str, ano_da_pasta: int) -> tuple[int, int] | None:
     return None
 
 
-def listar_contabeis(client: Any, base: str = BASE_PDA) -> Achados:
+def listar_contabeis(
+    client: Any, base: str = BASE_PDA, *, tolerar: bool = False
+) -> Achados:
     """Uma entrada por trimestre publicado (2001 em diante), lida da listagem.
 
     Percorre a pasta do conjunto (as pastas de ano) e cada pasta de ano. Dois ZIPs do
     mesmo trimestre na mesma pasta ficam com o mais recente e o outro vira
-    ``repetidos``.
+    ``repetidos``. Com ``tolerar``, um ano cuja pasta não pôde ser lida vai para
+    ``Achados.falhas`` e os outros seguem.
 
     Raises:
-        DescobertaError: A listagem não pôde ser lida.
+        DescobertaError: A pasta do conjunto não pôde ser lida ou está vazia (e, sem
+            ``tolerar``, qualquer ano).
     """
     raiz = f"{_base(base)}{PASTAS[GRUPO_CONTABEIS]}/"
     achados = Achados()
     anos: list[int] = []
-    for item in listar(client, raiz):
+    for item in _listar_raiz(client, raiz):
         achado = _ANO_PASTA.match(item.nome)
         if achado:
             anos.append(int(achado["ano"]))
@@ -236,7 +286,11 @@ def listar_contabeis(client: Any, base: str = BASE_PDA) -> Achados:
         elif not DOCUMENTACAO.match(item.nome):
             achados.nao_reconhecidos.append(f"{PASTAS[GRUPO_CONTABEIS]}/{item.nome}")
     for ano in sorted(anos):
-        achados.somar(_contabeis_do_ano(client, raiz, ano))
+        try:
+            achados.somar(_contabeis_do_ano(client, raiz, ano))
+        except DescobertaError as exc:
+            chave = f"{PASTAS[GRUPO_CONTABEIS]}/{ano}"
+            _periodo_ilegivel(achados, chave, exc, tolerar)
     _avisar(achados)
     return achados
 
@@ -264,15 +318,15 @@ def _contabeis_do_ano(client: Any, raiz: str, ano: int) -> Achados:
             achados.repetidos.append(
                 f"{PASTAS[GRUPO_CONTABEIS]}/{ano}: {trimestre}T: {nomes}"
             )
-        achados.entradas.append(
-            make_entry(
-                GRUPO_CONTABEIS,
-                name=f"Demonstrações contábeis {ano}-T{trimestre}",
-                url=f"{raiz}{ano}/{item.nome}",
-                ext="zip",
-                periodo={"year": ano, "quarter": trimestre},
-            )
+        entrada = make_entry(
+            GRUPO_CONTABEIS,
+            name=f"Demonstrações contábeis {ano}-T{trimestre}",
+            url=f"{raiz}{ano}/{item.nome}",
+            ext="zip",
+            periodo={"year": ano, "quarter": trimestre},
         )
+        achados.entradas.append(entrada)
+        achados.modificados[entrada.id] = item.modificado
     return achados
 
 
@@ -288,27 +342,27 @@ def listar_anual(client: Any, grupo: str, base: str = BASE_PDA) -> Achados:
     """Uma entrada por ano publicado (``nip`` e ``hc-ressarcimento``).
 
     Raises:
-        DescobertaError: A listagem não pôde ser lida.
+        DescobertaError: A listagem não pôde ser lida ou a pasta está vazia.
     """
     padrao, titulo = _ANUAIS[grupo]
     raiz = f"{_base(base)}{PASTAS[grupo]}/"
     achados = Achados()
-    for item in listar(client, raiz):
+    for item in _listar_raiz(client, raiz):
         caminho = f"{PASTAS[grupo]}/{item.nome}"
         achado = padrao.match(item.nome)
         if item.diretorio:
             achados.pastas_novas.append(caminho)
         elif achado:
             ano = int(achado["ano"])
-            achados.entradas.append(
-                make_entry(
-                    grupo,
-                    name=f"{titulo} {ano}",
-                    url=f"{raiz}{item.nome}",
-                    ext="csv",
-                    periodo={"year": ano},
-                )
+            entrada = make_entry(
+                grupo,
+                name=f"{titulo} {ano}",
+                url=f"{raiz}{item.nome}",
+                ext="csv",
+                periodo={"year": ano},
             )
+            achados.entradas.append(entrada)
+            achados.modificados[entrada.id] = item.modificado
         elif not DOCUMENTACAO.match(item.nome):
             achados.nao_reconhecidos.append(caminho)
     achados.entradas.sort(key=lambda e: e.year or 0)
@@ -329,7 +383,7 @@ def listar_fixo(client: Any, grupo: str, base: str = BASE_PDA) -> Achados:
     nome_esperado = ARQUIVO_FIXO[grupo]
     achados = Achados()
     achou = False
-    for item in listar(client, raiz):
+    for item in _listar_raiz(client, raiz):
         caminho = f"{PASTAS[grupo]}/{item.nome}"
         if item.nome == nome_esperado:
             achou = True
@@ -347,22 +401,42 @@ def listar_fixo(client: Any, grupo: str, base: str = BASE_PDA) -> Achados:
     return achados
 
 
-_LISTADORES: dict[str, Callable[[Any, str], Achados]] = {
-    GRUPO_ICB: listar_icb,
-    GRUPO_CONTABEIS: listar_contabeis,
-    GRUPO_NIP: lambda client, base: listar_anual(client, GRUPO_NIP, base),
-    GRUPO_RESSARCIMENTO: lambda client, base: listar_anual(
-        client, GRUPO_RESSARCIMENTO, base
-    ),
-    GRUPO_ATIVAS: lambda client, base: listar_fixo(client, GRUPO_ATIVAS, base),
-    GRUPO_CANCELADAS: lambda client, base: listar_fixo(client, GRUPO_CANCELADAS, base),
-    GRUPO_REGIAO: lambda client, base: listar_fixo(client, GRUPO_REGIAO, base),
-}
+def descobrir(
+    client: Any,
+    grupo: str,
+    base: str = BASE_PDA,
+    *,
+    tolerar: bool = False,
+    exigir_entradas: bool = True,
+) -> Achados:
+    """Os achados da listagem de ``grupo`` (as entradas e o que destoa do padrão).
 
+    Args:
+        tolerar: Um período (mês do ICB, ano das demonstrações) ilegível vai para
+            ``Achados.falhas`` em vez de derrubar o grupo.
+        exigir_entradas: Um grupo lido sem nenhuma entrada (a ANS trocou o padrão de
+            nome de todos os arquivos) é erro, não catálogo vazio. O ``discover`` passa
+            ``False`` para relatar os nomes que não reconhece.
 
-def descobrir(client: Any, grupo: str, base: str = BASE_PDA) -> Achados:
-    """Os achados da listagem de ``grupo`` (as entradas e o que destoa do padrão)."""
-    return _LISTADORES[grupo](client, base)
+    Raises:
+        DescobertaError: A listagem não pôde ser lida (e, sem ``tolerar``, um período
+            ilegível) ou o grupo ficou sem entrada.
+    """
+    if grupo == GRUPO_ICB:
+        achados = listar_icb(client, base, tolerar=tolerar)
+    elif grupo == GRUPO_CONTABEIS:
+        achados = listar_contabeis(client, base, tolerar=tolerar)
+    elif grupo in _ANUAIS:
+        achados = listar_anual(client, grupo, base)
+    else:
+        achados = listar_fixo(client, grupo, base)
+    if exigir_entradas and not achados.entradas and not achados.falhas:
+        vistos = "; ".join(achados.nao_reconhecidos[:3]) or "nenhum arquivo de dados"
+        raise DescobertaError(
+            f"a listagem de {PASTAS[grupo]}/ não trouxe nenhum arquivo que o fetcher "
+            f"reconheça (vistos: {vistos})"
+        )
+    return achados
 
 
 # --- O que a ANS já devia ter publicado (relógio) ----------------------------------
@@ -383,20 +457,23 @@ def competencia_icb_esperada(hoje: dt.date) -> tuple[int, int]:
     return n // 12, n % 12 + 1
 
 
+def _fim_do_trimestre(ano: int, tri: int) -> dt.date:
+    mes = tri * 3
+    proximo = dt.date(ano + mes // 12, mes % 12 + 1, 1)
+    return proximo - dt.timedelta(days=1)
+
+
 def trimestre_esperado(hoje: dt.date) -> tuple[int, int]:
     """O trimestre de demonstrações que a ANS já devia ter publicado em ``hoje``.
 
-    O trimestre ``T`` sai até ``95`` dias depois do seu fim: 15/01/2027 espera
-    ``2026-T3`` e o ``2026-T4`` só é esperado a partir de 05/04/2027.
+    O trimestre ``T`` sai até 100 dias depois do seu fim (135 no quarto, que a ANS leva
+    mais tempo para fechar: 76 a 122 dias nas listagens de 2020 a 2026): 15/01/2027
+    espera ``2026-T3`` e o ``2026-T4`` só é esperado a partir de 15/05/2027.
     """
     ano, tri = hoje.year, 4
     while True:
-        fim = dt.date(ano, tri * 3, 1)
-        fim = (fim.replace(day=28) + dt.timedelta(days=4)).replace(
-            day=1
-        )  # 1º do mês seguinte
-        fim -= dt.timedelta(days=1)  # último dia do trimestre
-        if fim + dt.timedelta(days=_DC_DIAS_LIMITE) <= hoje:
+        prazo = _fim_do_trimestre(ano, tri) + dt.timedelta(days=_DC_DIAS_LIMITE[tri])
+        if prazo <= hoje:
             return ano, tri
         tri -= 1
         if tri == 0:
@@ -429,12 +506,14 @@ class DiscoverReport:
         sem_bruto: Grupos sem nenhum arquivo no bruto local (nada a comparar).
         pastas_novas: Pastas que o código não conhece (na raiz do PDA ou dentro de um
             conjunto).
-        pastas_ausentes: Pastas do catálogo que a raiz do PDA já não lista.
+        pastas_ausentes: Pastas coletadas que a raiz do PDA já não lista.
         nao_reconhecidos: Arquivos que nenhum padrão de nome reconhece (a ANS mudou o
             nome ou pôs arquivo novo).
         repetidos: Períodos com mais de um arquivo na pasta.
         incompletas: Competências do ICB com UFs a menos (ou a mais) que as demais.
         atrasos: Períodos que a ANS já devia ter publicado e a listagem não traz.
+        parados: Arquivos do ano corrente (NIP e ressarcimento) que a ANS não regrava há
+            mais de 45 dias, a cadência mensal observada.
     """
 
     known: int = 0
@@ -446,6 +525,7 @@ class DiscoverReport:
     repetidos: list[str] = field(default_factory=list)
     incompletas: list[dict[str, Any]] = field(default_factory=list)
     atrasos: list[dict[str, Any]] = field(default_factory=list)
+    parados: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def has_changes(self) -> bool:
@@ -458,6 +538,7 @@ class DiscoverReport:
             or self.repetidos
             or self.incompletas
             or self.atrasos
+            or self.parados
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -541,6 +622,39 @@ def _atrasos(por_grupo: dict[str, Achados], hoje: dt.date) -> list[dict[str, Any
     return atrasos
 
 
+def _parados(por_grupo: dict[str, Achados], hoje: dt.date) -> list[dict[str, Any]]:
+    """O arquivo do ano corrente do NIP e do ressarcimento sem regravação há tempo
+    demais.
+
+    A ANS os regrava todo mês (``HC_2026.csv`` em 06/12/2026 e o NIP de 2026 em
+    07/12/2026, com dados até o fim de novembro). Um arquivo do ano corrente parado há
+    mais de 45 dias já perdeu um ciclo. O arquivo do ano que ainda não saiu (janeiro)
+    não entra aqui: é o ``atrasos`` que o cobra, a partir de abril.
+    """
+    parados: list[dict[str, Any]] = []
+    for grupo in (GRUPO_NIP, GRUPO_RESSARCIMENTO):
+        achados = por_grupo.get(grupo)
+        if achados is None:
+            continue
+        for entrada in achados.entradas:
+            modificado = achados.modificados.get(entrada.id)
+            if entrada.year != hoje.year or not modificado:
+                continue
+            dias = (
+                hoje - dt.datetime.strptime(modificado[:10], "%Y-%m-%d").date()
+            ).days
+            if dias > _ANUAL_DIAS_PARADO:
+                parados.append(
+                    {
+                        "group": grupo,
+                        "id": entrada.id,
+                        "modificado": modificado[:10],
+                        "dias": dias,
+                    }
+                )
+    return parados
+
+
 def _rotulo(periodo: tuple[int, ...], formato: str) -> str | None:
     return f"{periodo[0]}{formato.format(periodo[1])}" if periodo[0] else None
 
@@ -577,7 +691,7 @@ def discover(
     _conferir_raiz(client, _base(base), relatorio)
     por_grupo: dict[str, Achados] = {}
     for grupo in grupos:
-        achados = descobrir(client, grupo, base)
+        achados = descobrir(client, grupo, base, exigir_entradas=False)
         por_grupo[grupo] = achados
         relatorio.known += len(achados.entradas)
         relatorio.nao_reconhecidos.extend(achados.nao_reconhecidos)
@@ -599,4 +713,5 @@ def discover(
         _icb_incompletas(por_grupo.get(GRUPO_ICB, Achados()).entradas)
     )
     relatorio.atrasos.extend(_atrasos(por_grupo, hoje))
+    relatorio.parados.extend(_parados(por_grupo, hoje))
     return relatorio

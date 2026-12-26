@@ -68,7 +68,7 @@ dev = [
     "ruff>=0.9.0",
     "pytest>=8.0.0",
     "pytest-cov>=7.1",
-    "quantilica-cli>=0.27.0",  # last_download_stats (tests/test_sync.py)
+    "quantilica-cli>=0.30.1",  # last_download_stats; sync parcial: EXIT_SYNC_PARTIAL e listing-error
     # Extra `docs` do core: PyYAML para o teste de docs do kit (tests/test_kit.py) e para o
     # `quantilica docs schema|update|check`.
     "quantilica-core[docs]>=0.40.0",
