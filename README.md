@@ -69,12 +69,12 @@ Os [dados abertos da ANS](https://dadosabertos.ans.gov.br/FTP/PDA/) são um índ
 
 | Dataset (`sync` e `--dataset`) | O que é | Partição no lake |
 |---|---|---|
-| `icb-beneficiarios` | Informações consolidadas de beneficiários: um ZIP por competência mensal e UF (28 por mês, 1.848 em dezembro/2026) | `competencia=`/`uf=` |
+| `icb-beneficiarios` | Informações consolidadas de beneficiários: um ZIP por competência mensal e UF (28 por mês, 1.848 em dezembro/2026), gravados num Parquet por mês com as 28 UFs | `ano=`/`mes=` |
 | `operadoras-ativas`, `operadoras-canceladas` | Cadop: cadastro das operadoras com registro ativo e cancelado (arquivos regerados todo dia) | nenhuma (retrato) |
 | `demonstracoes-contabeis` | Saldo de cada conta do Plano de Contas por operadora e trimestre, de 2001 em diante (duas eras de esquema) | `ano=`/`trimestre=` |
 | `hc-ressarcimento` | Percentual histórico de cobrança do ressarcimento ao SUS, um CSV por ano | `ano=` |
 | `nip` | Demandas dos consumidores (NIP), um CSV por ano desde 2011 | `ano=` |
-| `benef-regiao` | Beneficiários por região geográfica, um CSV por trimestre dentro de um ZIP | `competencia=` |
+| `benef-regiao` | Beneficiários por região geográfica, um CSV por trimestre dentro de um ZIP | `ano=`/`mes=` |
 
 Apelidos de grupo: `icb`, `cadop`, `operadoras`, `contabeis`, `ressarcimento`, `beneficiarios` e `regiao`.
 

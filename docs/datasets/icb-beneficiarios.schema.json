@@ -1,138 +1,204 @@
 {
   "fonte": "ans",
   "dataset": "icb-beneficiarios",
-  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "gerado_em": "2026-12-26T04:26:12+00:00",
   "particoes": [
-    "competencia",
-    "uf"
+    "ano",
+    "mes"
   ],
   "colunas": [
+    {
+      "nome": "competencia",
+      "tipos": [
+        "date32[day]"
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
+    },
     {
       "nome": "codigo_operadora",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "razao_social_operadora",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "cnpj_operadora",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "modalidade_operadora",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "sigla_uf",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "codigo_municipio_ibge_6_digitos",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "nome_municipio",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "sexo",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "faixa_etaria",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "faixa_etaria_reajuste",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "codigo_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "tipo_vigencia_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "tipo_contratacao_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "segmentacao_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "abrangencia_geografica_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "cobertura_assistencial",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "tipo_vinculo",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "quantidade_beneficiarios_ativos",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "quantidade_beneficiarios_aderidos",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "quantidade_beneficiarios_cancelados",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     },
     {
       "nome": "data_carga",
       "tipos": [
         "date32[day]"
-      ]
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
+    },
+    {
+      "nome": "sigla_uf_arquivo",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
+    },
+    {
+      "nome": "_origem",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2021-05",
+      "periodo_fim": "2026-10"
     }
   ],
-  "arquivos": 7
+  "arquivos": 2
 }

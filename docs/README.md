@@ -6,13 +6,13 @@ O `ans-fetcher` coleta os **dados abertos da ANS** (saúde suplementar: operador
 
 | Dataset | O que é | Origem (pasta do PDA) | Cobertura (26/12/2026) | Partição no lake | Página |
 |---|---|---|---|---|---|
-| `icb-beneficiarios` | Beneficiários por operadora, município, sexo, faixa etária e plano | `informacoes_consolidadas_de_beneficiarios-024/AAAAMM/pda-024-icb-<UF>-AAAA_MM.zip` | 2021-05 a 2026-10 (66 competências, 1.848 ZIPs) | `competencia=/uf=` | [icb-beneficiarios](datasets/icb-beneficiarios.md) |
+| `icb-beneficiarios` | Beneficiários por operadora, município, sexo, faixa etária e plano | `informacoes_consolidadas_de_beneficiarios-024/AAAAMM/pda-024-icb-<UF>-AAAA_MM.zip` | 2021-05 a 2026-10 (66 competências, 1.848 ZIPs) | `ano=/mes=` (um Parquet por mês, 28 UFs) | [icb-beneficiarios](datasets/icb-beneficiarios.md) |
 | `operadoras-ativas` | Cadastro das operadoras com registro ativo (Cadop) | `operadoras_de_plano_de_saude_ativas/Relatorio_cadop.csv` | retrato diário (1.098 operadoras) | nenhuma | [operadoras-ativas](datasets/operadoras-ativas.md) |
 | `operadoras-canceladas` | Cadastro das operadoras com registro cancelado (Cadop) | `operadoras_de_plano_de_saude_canceladas/Relatorio_cadop_canceladas.csv` | retrato diário (3.090 registros) | nenhuma | [operadoras-canceladas](datasets/operadoras-canceladas.md) |
 | `demonstracoes-contabeis` | Saldo de cada conta do Plano de Contas por operadora e trimestre | `demonstracoes_contabeis/AAAA/<ZIP do trimestre>` | 2001-T1 a 2026-T3 (103 ZIPs) | `ano=/trimestre=` | [demonstracoes-contabeis](datasets/demonstracoes-contabeis.md) |
 | `hc-ressarcimento` | Percentual histórico de cobrança do ressarcimento ao SUS | `hc_ressarcimento_sus/HC_AAAA.csv` | 2018-01 a 2026-11 (9 arquivos) | `ano=` | [hc-ressarcimento](datasets/hc-ressarcimento.md) |
 | `nip` | Demandas dos consumidores (NIP) | `demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-AAAA.csv` | 2011 a 2026 (16 arquivos) | `ano=` | [nip](datasets/nip.md) |
-| `benef-regiao` | Beneficiários por região geográfica | `dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` | 2025-12 a 2026-09 (4 trimestres no ZIP) | `competencia=` | [benef-regiao](datasets/benef-regiao.md) |
+| `benef-regiao` | Beneficiários por região geográfica | `dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` | 2025-12 a 2026-09 (4 trimestres no ZIP) | `ano=/mes=` | [benef-regiao](datasets/benef-regiao.md) |
 
 **Fica de fora desta versão** (existe na fonte e não é coletado):
 
@@ -38,5 +38,5 @@ O `ans-fetcher` coleta os **dados abertos da ANS** (saúde suplementar: operador
 - **Código da operadora:** o registro na ANS tem 6 dígitos (`000027`), mas a fonte o escreve sem os zeros à esquerda em alguns arquivos (`27`, `05193`). O contrato de cada dataset completa os zeros, e `registro_operadora` (ou `codigo_operadora`) liga todos os conjuntos. O CNPJ tem sempre 14 dígitos como texto.
 - **Município:** o ICB e o NIP trazem o código do IBGE de **6 dígitos** (sem o dígito verificador). A junção é com `ibge-referencia/municipios.codigo_municipio_ibge_6_digitos`.
 - **Nomes de modalidade:** a grafia muda entre conjuntos (`MEDICINA DE GRUPO` no ICB, `Medicina de Grupo` na Cadop e no NIP).
-- **Particionamento:** o `LakeWriter` só particiona pelo nome do arquivo bruto (ou do membro do ZIP), não pelas linhas; as partições de cada dataset vêm do nome (`competencia`, `uf`, `ano`, `trimestre`).
+- **Particionamento:** o `LakeWriter` só particiona pelo nome do arquivo bruto (ou do membro do ZIP), não pelas linhas; as partições de cada dataset vêm do nome (`ano`, `mes`, `trimestre`). Pela regra de agrupamento, o que não é tempo (a UF) não vira partição: as 28 UFs do mês do ICB vão num só Parquet, com a UF na coluna `sigla_uf_arquivo`, o ZIP de origem de cada linha em `_origem` e a proveniência por ZIP no rodapé.
 - **Eras:** só as demonstrações contábeis têm quebra de esquema (5 colunas até 2021-T3 e 6 desde 2021-T4, mais duas codificações (UTF-8 e Latin-1) e três formatos de data); ver a página do dataset.

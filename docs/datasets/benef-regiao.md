@@ -12,7 +12,7 @@ dataset:
   unidade: "beneficiários numa combinação de competência, UF, capital, região metropolitana, plano, modalidade e faixa etária (as colunas de quantidade são contagens)"
   granularidade: {espacial: "UF, capital e região metropolitana", temporal: "trimestre"}
   formato_bruto: "um ZIP (`benef_regiao_geog.zip`) com um CSV por trimestre (`tb_br_<AAMM>.csv`); ASCII, ponto e vírgula, sem aspas, CRLF; códigos numéricos com zeros à esquerda"
-  lake: {estado: convertido, particoes: [competencia], chave: [competencia, codigo_sexo, tipo_vigencia_plano, sigla_uf, codigo_capital, codigo_regiao_metropolitana, codigo_abrangencia, codigo_contratacao, codigo_segmentacao, codigo_modalidade, codigo_faixa_etaria], colunas: 13}
+  lake: {estado: convertido, particoes: [ano, mes], chave: [competencia, codigo_sexo, tipo_vigencia_plano, sigla_uf, codigo_capital, codigo_regiao_metropolitana, codigo_abrangencia, codigo_contratacao, codigo_segmentacao, codigo_modalidade, codigo_faixa_etaria], colunas: 14}
   unidades_de_medida: {beneficiarios_total: "beneficiários", beneficiarios_medico_hospitalar: "beneficiários", beneficiarios_odontologico: "beneficiários"}
   dados_pessoais: nenhum
   eras:
@@ -43,9 +43,9 @@ Contagens de beneficiários de planos de saúde cruzadas por trimestre, UF, capi
 | Granularidade | espacial: UF, capital e região metropolitana; temporal: trimestre |
 | Formato bruto | um ZIP (`benef_regiao_geog.zip`) com um CSV por trimestre (`tb_br_<AAMM>.csv`); ASCII, ponto e vírgula, sem aspas, CRLF; códigos numéricos com zeros à esquerda |
 | Estado no lake | convertido |
-| Partições | `competencia` |
+| Partições | `ano`, `mes` |
 | Chave | `competencia`, `codigo_sexo`, `tipo_vigencia_plano`, `sigla_uf`, `codigo_capital`, `codigo_regiao_metropolitana`, `codigo_abrangencia`, `codigo_contratacao`, `codigo_segmentacao`, `codigo_modalidade`, `codigo_faixa_etaria` |
-| Colunas | 13 |
+| Colunas | 14 |
 | Unidades de medida | `beneficiarios_total`: beneficiários; `beneficiarios_medico_hospitalar`: beneficiários; `beneficiarios_odontologico`: beneficiários |
 | Dados pessoais | nenhum |
 | Eras | nenhuma |
@@ -69,24 +69,24 @@ Contagens de beneficiários de planos de saúde cruzadas por trimestre, UF, capi
 
 | Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
 |---|---|---|---|---|---|
-| `competencia` | `ID_CMPT` | texto | Competência do arquivo (`AAAA-MM`). É a chave de partição `competencia` (vem do nome do membro do ZIP): como o valor é igual ao da partição, o Parquet não o repete. | — | — |
-| `codigo_sexo` | `SEXO` | texto | Sexo do beneficiário: `M` (masculino) ou `F` (feminino); o dicionário da fonte também prevê `0` (não informado). | — | — |
-| `tipo_vigencia_plano` | `TP_VIGENCI` | texto | Época do contrato: `A` (anterior à Lei 9.656/1998) ou `P` (posterior). | — | — |
-| `sigla_uf` | `SG_UF` | texto | Sigla da UF (inclui `EX` exterior e `XX` não identificado). | — | — |
-| `codigo_capital` | `CD_CAPITAL` | texto | Código IBGE (6 dígitos, sem o dígito verificador) da capital, como texto; `000000` quando o beneficiário não é da capital. | — | — |
-| `codigo_regiao_metropolitana` | `CD_RM` | texto | Código da região metropolitana (5 caracteres), como texto; `00000` quando não é de região metropolitana e `XXXXX` quando não se identifica. | — | — |
-| `codigo_abrangencia` | `CD_ABRG` | texto | Abrangência do plano: 1 nacional, 2 grupo de estados, 3 estadual, 4 grupo de municípios, 5 municipal, 6 outra, 0 não informado. | — | — |
-| `codigo_contratacao` | `CD_CONTR` | texto | Tipo de contratação: 1 individual ou familiar, 2 coletivo empresarial, 3 coletivo por adesão, 4 coletivo não identificado, 0 não informado. | — | — |
-| `codigo_segmentacao` | `CD_SEGMENT` | texto | Segmentação do plano, em dois dígitos: 01 e 08 ambulatorial; 02, 03, 09, 10, 11 e 15 hospitalar; 06, 07, 12, 13 e 14 hospitalar e ambulatorial; 05 referência; 04 odontológico; 99 informado incorretamente; 00 não informado. | — | — |
-| `codigo_modalidade` | `MODALIDADE` | texto | Modalidade da operadora: 24 autogestão, 22 cooperativa médica, 27 filantropia, 25 e -1 medicina de grupo, 28 e 29 seguradora especializada em saúde, 23 cooperativa odontológica, 26 odontologia de grupo, 21 administradora, 55 administradora de benefícios. | — | — |
-| `codigo_faixa_etaria` | `CD_FAIXA_E` | texto | Faixa etária, em dois dígitos: 00 até 1 ano, 01 de 1 a 4 anos, 02 de 5 a 9... até 26 e 27 (80 anos ou mais); 99 inconsistente. Os códigos 04 a 25 agrupam de dois em dois. | — | — |
-| `beneficiarios_total` | `NR_BENEF_T` | inteiro | Quantidade total de beneficiários da combinação de colunas da linha. | beneficiários | — |
-| `beneficiarios_medico_hospitalar` | `NR_BENEF_M` | inteiro | Beneficiários de plano médico-hospitalar. | beneficiários | — |
-| `beneficiarios_odontologico` | `NR_BENEF_O` | inteiro | Beneficiários de plano exclusivamente odontológico. | beneficiários | — |
+| `competencia` | `ID_CMPT` | data | Competência do trimestre (`AAAA-MM` na fonte), como o primeiro dia do mês. Coincide com as partições `ano` e `mes`, que vêm do nome do membro do ZIP. | — | 2025-12 a 2026-09 |
+| `codigo_sexo` | `SEXO` | texto | Sexo do beneficiário: `M` (masculino) ou `F` (feminino); o dicionário da fonte também prevê `0` (não informado). | — | 2025-12 a 2026-09 |
+| `tipo_vigencia_plano` | `TP_VIGENCI` | texto | Época do contrato: `A` (anterior à Lei 9.656/1998) ou `P` (posterior). | — | 2025-12 a 2026-09 |
+| `sigla_uf` | `SG_UF` | texto | Sigla da UF (inclui `EX` exterior e `XX` não identificado). | — | 2025-12 a 2026-09 |
+| `codigo_capital` | `CD_CAPITAL` | texto | Código IBGE (6 dígitos, sem o dígito verificador) da capital, como texto; `000000` quando o beneficiário não é da capital. | — | 2025-12 a 2026-09 |
+| `codigo_regiao_metropolitana` | `CD_RM` | texto | Código da região metropolitana (5 caracteres), como texto; `00000` quando não é de região metropolitana e `XXXXX` quando não se identifica. | — | 2025-12 a 2026-09 |
+| `codigo_abrangencia` | `CD_ABRG` | texto | Abrangência do plano: 1 nacional, 2 grupo de estados, 3 estadual, 4 grupo de municípios, 5 municipal, 6 outra, 0 não informado. | — | 2025-12 a 2026-09 |
+| `codigo_contratacao` | `CD_CONTR` | texto | Tipo de contratação: 1 individual ou familiar, 2 coletivo empresarial, 3 coletivo por adesão, 4 coletivo não identificado, 0 não informado. | — | 2025-12 a 2026-09 |
+| `codigo_segmentacao` | `CD_SEGMENT` | texto | Segmentação do plano, em dois dígitos: 01 e 08 ambulatorial; 02, 03, 09, 10, 11 e 15 hospitalar; 06, 07, 12, 13 e 14 hospitalar e ambulatorial; 05 referência; 04 odontológico; 99 informado incorretamente; 00 não informado. | — | 2025-12 a 2026-09 |
+| `codigo_modalidade` | `MODALIDADE` | texto | Modalidade da operadora: 24 autogestão, 22 cooperativa médica, 27 filantropia, 25 e -1 medicina de grupo, 28 e 29 seguradora especializada em saúde, 23 cooperativa odontológica, 26 odontologia de grupo, 21 administradora, 55 administradora de benefícios. | — | 2025-12 a 2026-09 |
+| `codigo_faixa_etaria` | `CD_FAIXA_E` | texto | Faixa etária, em dois dígitos: 00 até 1 ano, 01 de 1 a 4 anos, 02 de 5 a 9... até 26 e 27 (80 anos ou mais); 99 inconsistente. Os códigos 04 a 25 agrupam de dois em dois. | — | 2025-12 a 2026-09 |
+| `beneficiarios_total` | `NR_BENEF_T` | inteiro | Quantidade total de beneficiários da combinação de colunas da linha. | beneficiários | 2025-12 a 2026-09 |
+| `beneficiarios_medico_hospitalar` | `NR_BENEF_M` | inteiro | Beneficiários de plano médico-hospitalar. | beneficiários | 2025-12 a 2026-09 |
+| `beneficiarios_odontologico` | `NR_BENEF_O` | inteiro | Beneficiários de plano exclusivamente odontológico. | beneficiários | 2025-12 a 2026-09 |
 
 ## No lake
 
-- Dataset `benef-regiao`, particionado por `competencia=AAAA-MM`, um Parquet por trimestre. A partição vem do **nome do membro do ZIP** (`tb_br_2512.csv` é `competencia=2025-12`), lido um membro por vez; o `ID_CMPT` do CSV repete a partição e por isso não está no Parquet.
+- Dataset `benef-regiao`, particionado por `ano=AAAA/mes=MM` (o mês do trimestre: `tb_br_2512.csv` é `ano=2025/mes=12`), um Parquet por trimestre. As partições vêm do **nome do membro do ZIP**, lido um membro por vez; cada trimestre é um período próprio, então não há o que agrupar. A coluna `competencia` (do `ID_CMPT` do CSV) é uma data, o primeiro dia do mês, e vale o mesmo que `ano` e `mes`.
 - Tipos pelo contrato (`contratos/benef-regiao.columns.toml`): quantidades `int32`; todos os códigos como texto, para não perder os zeros à esquerda (`000000` é "não é capital", `00000` é "não é região metropolitana").
 - Um membro do ZIP que não seja `tb_br_<AAMM>.csv` vira aviso e fica só no bruto.
 
@@ -104,7 +104,7 @@ import polars as pl
 
 regiao = pl.scan_parquet("lake/ans/benef-regiao/**/*.parquet", hive_partitioning=True)
 por_uf = (
-    regiao.filter(pl.col("competencia") == "2026-09")
+    regiao.filter((pl.col("ano") == 2026) & (pl.col("mes") == "09"))
     .group_by("sigla_uf")
     .agg(pl.col("beneficiarios_total").sum().alias("beneficiarios"))
     .sort("beneficiarios", descending=True)

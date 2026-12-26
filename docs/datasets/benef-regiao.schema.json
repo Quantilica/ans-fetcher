@@ -1,88 +1,123 @@
 {
   "fonte": "ans",
   "dataset": "benef-regiao",
-  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "gerado_em": "2026-12-26T04:26:12+00:00",
   "particoes": [
-    "competencia"
+    "ano",
+    "mes"
   ],
   "colunas": [
+    {
+      "nome": "competencia",
+      "tipos": [
+        "date32[day]"
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
+    },
     {
       "nome": "codigo_sexo",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "tipo_vigencia_plano",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "sigla_uf",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_capital",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_regiao_metropolitana",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_abrangencia",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_contratacao",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_segmentacao",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_modalidade",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "codigo_faixa_etaria",
       "tipos": [
         "string"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "beneficiarios_total",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "beneficiarios_medico_hospitalar",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     },
     {
       "nome": "beneficiarios_odontologico",
       "tipos": [
         "int32"
-      ]
+      ],
+      "periodo_inicio": "2025-12",
+      "periodo_fim": "2026-09"
     }
   ],
   "arquivos": 4
