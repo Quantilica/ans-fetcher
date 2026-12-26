@@ -57,7 +57,7 @@ Contagens de beneficiários de planos de saúde cruzadas por trimestre, UF, capi
 - **Origem:** `https://dadosabertos.ans.gov.br/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` (21,7 MB em 26/12/2026; `Last-Modified` 07/12/2026), com quatro CSVs de ~33 MB (`tb_br_2512.csv`, `tb_br_2603.csv`, `tb_br_2606.csv` e `tb_br_2609.csv`). O nome é fixo. A pasta traz também o dicionário (`.pdf`), que o fetcher não baixa.
 - **No bruto:** `benef-regiao/benef-regiao@<AAAAMMDD>.zip`; o carimbo é o `Last-Modified`.
 - **Frescor:** `HEAD` com `ETag` e `Last-Modified`; o ZIP novo é baixado por inteiro.
-- **Janela do ZIP:** o ZIP traz só os trimestres recentes. Se a ANS tirar os mais antigos numa republicação, o lake **mantém** os que já converteu (cada trimestre é uma partição), e o bruto guarda os ZIPs anteriores; a partir de uma observação só, não se sabe a regra da janela.
+- **Janela do ZIP:** o ZIP traz só os trimestres recentes. Quando a ANS tira os mais antigos numa republicação, o bruto guarda os ZIPs anteriores e o conversor varre **todos** eles: cada trimestre é convertido do ZIP mais recente que o contém, então o lake reconstruído do zero fica igual ao lake atualizado a cada ZIP novo (um teste confere os dois caminhos). A regra da janela é desconhecida: só se viu um ZIP.
 
 ## Conteúdo
 

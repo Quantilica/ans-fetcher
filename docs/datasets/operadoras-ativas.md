@@ -84,7 +84,7 @@ O Cadastro de Operadoras (Cadop) da ANS lista as operadoras de planos privados d
 | `bairro` | `BAIRRO` | texto | Bairro do endereço da sede. | — | — |
 | `cidade` | `CIDADE` | texto | Cidade do endereço da sede. | — | — |
 | `sigla_uf` | `UF` | texto | Sigla da UF do endereço da sede. | — | — |
-| `cep` | `CEP` | texto | CEP do endereço da sede, 8 dígitos, como texto. | — | — |
+| `cep` | `CEP` | texto | CEP do endereço da sede, 8 dígitos sem máscara, como texto, com os zeros à esquerda (a fonte perde o zero inicial em alguns registros: `9318000` vira `09318000`). Um valor com menos de 7 dígitos (`4735`, `42600`) é um CEP truncado pela fonte: vira nulo, não é completado com zeros, e a contagem fica em `quantilica.cast_nulls` do rodapé. | — | — |
 | `ddd` | `DDD` | texto | DDD do telefone da operadora, como texto. | — | — |
 | `telefone` | `TELEFONE` | texto | Dado pessoal possível: telefone de contato da operadora, informado ao cadastro; pode ser o de uma pessoa (o representante). Como a fonte publica, em texto livre. | — | — |
 | `fax` | `FAX` | texto | Dado pessoal possível: fax de contato da operadora (texto livre, em geral o mesmo do telefone). | — | — |
@@ -98,6 +98,7 @@ O Cadastro de Operadoras (Cadop) da ANS lista as operadoras de planos privados d
 
 - Dataset `operadoras-ativas`, **sem partição**: um Parquet (`operadoras-ativas.parquet`) com o retrato mais recente. Quem precisa do histórico lê o bruto, que guarda uma versão por dia coletada.
 - Tipos pelo contrato (`contratos/operadoras-ativas.columns.toml`): `registro_operadora` (6 dígitos) e `cnpj` (14 dígitos) como texto com os zeros à esquerda; `data_registro_ans` data; `regiao_comercializacao` inteiro; o resto texto, com os espaços das pontas aparados.
+- **CEP:** 8 dígitos como texto, com os zeros à esquerda. A fonte perde o zero inicial em alguns registros (`9318000`, 7 dígitos: vira `09318000`) e trunca outros (`4735`, `42600`): menos de 7 dígitos vira nulo, não é completado com zeros, e a contagem fica em `quantilica.cast_nulls` do rodapé. Em 26/12/2026, nos cancelados, 3.085 dos 3.090 CEPs tinham 8 dígitos depois da limpeza, dois foram repostos e cinco ficaram nulos (quatro truncados e um vazio na fonte); nos ativos, todos já tinham 8 dígitos.
 - **Dado pessoal:** a fonte publica o nome do representante legal, o telefone, o fax e o e-mail de contato, e o lake os espelha como vieram: coleta e converte como a fonte publica, com as colunas marcadas no contrato. As fixtures dos testes são sintéticas.
 
 ## Cuidados de uso

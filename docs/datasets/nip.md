@@ -60,7 +60,7 @@ Cada vez que um consumidor aciona a ANS contra a negativa de cobertura ou o aten
 
 - **Origem:** `https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-<AAAA>.csv`. Em 26/12/2026 a listagem ia de 2011 a 2026 (16 arquivos, de 11 MB a 193 MB). O catálogo lê a listagem: o arquivo de 2027 aparece sozinho. A pasta traz também o dicionário (`dicionario-pda-013-demandas_consumidores_nip.ods`), que o fetcher não baixa. O conjunto de reclamações (`demandas_dos_consumidores_reclamacao_beneficiarios/`) é outro e não faz parte desta versão.
 - **No bruto:** `nip/nip_<AAAA>@<AAAAMMDD>.csv`; o carimbo é o `Last-Modified`.
-- **Frescor:** `HEAD` com `ETag` e `Last-Modified`. O arquivo do ano em curso (174 MB em 26/12/2026) é regerado inteiro: cada versão nova é baixada por inteiro, com retomada por `Range` se a conexão cair.
+- **Frescor:** `HEAD` com `ETag` e `Last-Modified`. O arquivo do ano em curso (183 MB em 26/12/2026) é regerado inteiro: cada versão nova é baixada por inteiro, com retomada por `Range` se a conexão cair. Em 07/12/2026 a ANS regravou os 16 arquivos de uma vez (cerca de 1,4 GB): cada regravação é uma versão nova no bruto. O `discover` acusa o arquivo do ano corrente sem regravação há mais de 45 dias.
 
 ## Conteúdo
 

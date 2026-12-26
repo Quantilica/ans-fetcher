@@ -84,7 +84,7 @@ A outra metade do Cadastro de Operadoras da ANS: os registros de operadoras de p
 | `bairro` | `BAIRRO` | texto | Bairro do endereço da sede. | — | — |
 | `cidade` | `CIDADE` | texto | Cidade do endereço da sede. | — | — |
 | `sigla_uf` | `UF` | texto | Sigla da UF do endereço da sede. | — | — |
-| `cep` | `CEP` | texto | CEP do endereço da sede, 8 dígitos, como texto. | — | — |
+| `cep` | `CEP` | texto | CEP do endereço da sede, 8 dígitos sem máscara, como texto, com os zeros à esquerda (a fonte perde o zero inicial em alguns registros: `9318000` vira `09318000`). Um valor com menos de 7 dígitos (`4735`, `42600`) é um CEP truncado pela fonte: vira nulo, não é completado com zeros, e a contagem fica em `quantilica.cast_nulls` do rodapé. | — | — |
 | `ddd` | `DDD` | texto | DDD do telefone da operadora, como texto. A fonte traz valores sem dígitos (`.`) em registros antigos. | — | — |
 | `telefone` | `TELEFONE` | texto | Dado pessoal possível: telefone de contato da operadora, informado ao cadastro; pode ser o de uma pessoa (o representante). Como a fonte publica, em texto livre. | — | — |
 | `fax` | `FAX` | texto | Dado pessoal possível: fax de contato da operadora (texto livre, em geral o mesmo do telefone). | — | — |
@@ -100,6 +100,7 @@ A outra metade do Cadastro de Operadoras da ANS: os registros de operadoras de p
 
 - Dataset `operadoras-canceladas`, **sem partição**: um Parquet com o retrato mais recente.
 - Tipos pelo contrato (`contratos/operadoras-canceladas.columns.toml`): como em `operadoras-ativas`, mais `data_descredenciamento` (data) e `motivo_descredenciamento` (texto).
+- **CEP:** 8 dígitos como texto, com os zeros à esquerda. A fonte perde o zero inicial em alguns registros (`9318000`, 7 dígitos: vira `09318000`) e trunca outros (`4735`, `42600`): menos de 7 dígitos vira nulo, não é completado com zeros, e a contagem fica em `quantilica.cast_nulls` do rodapé. Em 26/12/2026, nos cancelados, 3.085 dos 3.090 CEPs tinham 8 dígitos depois da limpeza, dois foram repostos e cinco ficaram nulos (quatro truncados e um vazio na fonte); nos ativos, todos já tinham 8 dígitos.
 - **Dado pessoal:** os mesmos campos de `operadoras-ativas`, espelhados como a fonte publica e marcados no contrato.
 
 ## Cuidados de uso

@@ -53,7 +53,8 @@ quantilica ans sync -o /data/ans
 quantilica ans sync nip operadoras-ativas -o /data/ans
 quantilica ans sync cadop -o /data/ans
 
-# Alarme de mudança: período novo, pasta nova, nome diferente, mês incompleto, atraso
+# Alarme de mudança: período novo, pasta nova, nome diferente, mês incompleto,
+# atraso da ANS e arquivo do ano corrente parado
 quantilica ans discover -o /data/ans
 quantilica ans discover --json --fail-on-change
 
@@ -77,7 +78,15 @@ Os [dados abertos da ANS](https://dadosabertos.ans.gov.br/FTP/PDA/) são um índ
 
 Apelidos de grupo: `icb`, `cadop`, `operadoras`, `contabeis`, `ressarcimento`, `beneficiarios` e `regiao`.
 
-O catálogo **não fixa ano nem mês final**: lê a listagem do servidor, então o arquivo de 2027 aparece no dia em que a ANS o publicar. Um nome de arquivo que nenhum padrão reconhece nunca vira entrada com período chutado: vai para o log e para o `discover`. Ficam de fora desta versão o TISS (~200 GB), o SIB individual e a RPC/NTRP. Detalhes de cada conjunto, com o dicionário das variáveis e os cuidados de uso, em [`docs/`](docs/README.md).
+O catálogo **não fixa ano nem mês final**: lê a listagem do servidor, então o arquivo de 2027 aparece no dia em que a ANS o publicar. Uma listagem que falha (404, manutenção, formato novo do índice) não derruba os outros grupos: o `sync` anota `descoberta:<grupo>`, baixa o resto e sai com 3 (1 se nada foi verificado), e o `check` mostra o item como `listing-error`. Um mês do ICB ilegível não derruba os outros meses. Uma pasta-raiz vazia ou sem nenhum nome reconhecido é erro, nunca grupo vazio. Um nome de arquivo que nenhum padrão reconhece nunca vira entrada com período chutado: vai para o log e para o `discover`. Ficam de fora desta versão o TISS (~200 GB), o SIB individual e a RPC/NTRP. Detalhes de cada conjunto, com o dicionário das variáveis e os cuidados de uso, em [`docs/`](docs/README.md).
+
+### Custo por rodada e crescimento do bruto
+
+- **Listagem:** um `list`, `check` ou `sync` sem filtro lê cerca de 96 pastas (a raiz e as 66 competências do ICB, a raiz e os 26 anos das demonstrações, o NIP e o ressarcimento), uma vez por processo, e faz um `HEAD` por arquivo (cerca de 1.980 em dezembro/2026) com 2 conexões e 0,25 s entre as requisições. Para uma rodada diária, peça os grupos pelo nome (`sync cadop nip hc-ressarcimento`) e deixe o `icb` e as `contabeis` para uma rodada mensal.
+- **A ANS regrava arquivos antigos em massa, e cada regravação vira uma versão nova no bruto** (o `ETag` muda, o arquivo é baixado de novo e nada se apaga). Nas listagens de 26/12/2026: as 66 competências do ICB têm data de modificação nos últimos 12 meses; 62 nos últimos 3 meses e 60 nos últimos 30 dias, porque em 07/12/2026 a ANS regravou de uma vez 60 competências (as de 2021-11 a 2026-10); as seis mais antigas (2021-05 a 2021-10) foram regravadas uma por mês, de junho a novembro de 2026. Os 16 CSV do NIP também têm todos a data de 07/12/2026.
+- **Tamanho:** o ICB tem cerca de 24,7 GB de ZIPs (66 competências de ~374 MB, a mais nova com ~390 MB); o NIP, cerca de 1,4 GB em 16 arquivos (o de 2026 tem 183 MB). Crescimento do bruto observado: cerca de 0,8 GB por mês no ICB (a competência nova e a regravação de uma antiga) e, a cada regravação em massa, outros 24,7 GB do ICB e 1,4 GB do NIP. Uma só regravação em massa foi observada; a frequência não se conhece. Se o NIP for regravado todo mês, são 1,4 GB por mês só nele.
+- **O que o fetcher faz:** nada além do `ETag`: a regravação é versão nova. Deduplicar por conteúdo, limitar a retenção de versões ou aceitar o crescimento é uma escolha de quem opera; o lake lê só a versão vigente de cada arquivo.
+- **Usar a data da listagem no lugar do `HEAD`:** a listagem traz a data de modificação com resolução de minuto, na hora local do servidor (UTC-3) e com o tamanho arredondado, e o SDK hoje só decide pelo `HEAD`. Dispensar os ~1.980 `HEAD` pede uma política de frescor que compare `remote_modified` da entrada com o `source_meta` do arquivo local (convertendo o fuso e a resolução) e não use o tamanho da listagem, e o `ETag`, que a listagem não traz.
 
 ### Dados pessoais
 

@@ -85,6 +85,7 @@ As operadoras de planos de saúde enviam à ANS, todo trimestre, o balancete do 
 - **Conversor para as duas eras:** o contrato declara as seis colunas; a coluna que o arquivo não traz (`saldo_inicial` antes de 2021-T4, `data_carga` em todos, menos em 2017-T3) fica fora do Parquet daquele trimestre e é listada em `quantilica.missing_columns` no rodapé. O `saldo_inicial` não é preenchido com `0` nem nulo: não existe.
 - **Codificação por arquivo:** o conversor detecta UTF-8 ou Latin-1 em cada ZIP e confere que não sobra caractere de substituição (`APLICAÇÕES FINANCEIRAS` sai igual nos 12 trimestres verificados).
 - **Datas:** o contrato lê os três formatos (`AAAA-MM-DD`, `AAAA/MM/DD`, `DD/MM/AAAA`); `data_referencia` confere com o trimestre do nome do arquivo nos 12 verificados. Valores: `decimal(18,2)`, com vírgula decimal e sinal.
+- **Conferência da partição:** depois da conversão, `data_referencia` tem de ser o 1º dia do trimestre da partição. Uma grafia de data lida com o dia e o mês trocados dá uma data válida e errada; o arquivo que viola falha e o Parquet dele é apagado.
 - **Registro:** `registro_operadora` tem sempre 6 dígitos (o contrato completa `27` para `000027`).
 - Uma coluna nova na fonte derruba a conversão do arquivo até entrar no contrato.
 
