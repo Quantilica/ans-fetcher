@@ -13,10 +13,11 @@ colunas_extras = "erro"
 [[coluna]]
 nome = "competencia"
 nome_na_fonte = ["ID_CMPT"]
-tipo = "string"
+tipo = "date"
+formato = "aaaamm"
 obrigatoria = true
 chave_cruzamento = true
-descricao = "Competência do arquivo (`AAAA-MM`). É a chave de partição `competencia` (vem do nome do membro do ZIP): como o valor é igual ao da partição, o Parquet não o repete."
+descricao = "Competência do trimestre (`AAAA-MM` na fonte), como o primeiro dia do mês. Coincide com as partições `ano` e `mes`, que vêm do nome do membro do ZIP."
 
 [[coluna]]
 nome = "codigo_sexo"

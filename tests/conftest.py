@@ -68,6 +68,36 @@ def zip_de(caminho: str, nome_membro: str | None = None) -> bytes:
     return montar_zip({nome_membro or Path(caminho).name: ler(caminho)})
 
 
+UFS_ICB = tuple(
+    "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO "
+    "XX".split()
+)
+LINHAS_BASE_ICB = 14  # linhas do CSV de fixture de uma UF
+
+
+def icb_mes(
+    ano: int, mes: int, ufs: tuple[str, ...] = UFS_ICB, *, carga: str = "2026-11-16"
+) -> dict[str, bytes]:
+    """Os ZIPs de uma competência do ICB (UF -> bytes), das fixtures sintéticas.
+
+    ``AC`` e ``XX`` de 2026-10 e ``SP`` de 2021-05 usam a fixture própria (o apóstrofo
+    do município e o município não identificado); as demais UFs repetem as linhas de
+    ``AC`` com a UF e a competência trocadas. ``carga`` muda a coluna ``DT_CARGA`` (a
+    ANS regera a competência).
+    """
+    saida = {}
+    for uf in ufs:
+        if (uf, ano, mes) in (("AC", 2026, 10), ("XX", 2026, 10), ("SP", 2021, 5)):
+            csv = ler(f"icb/pda-024-icb-{uf}-{ano}_{mes:02d}.csv")
+        else:
+            csv = ler("icb/pda-024-icb-AC-2026_10.csv")
+            csv = csv.replace(b';"AC";', f';"{uf}";'.encode())
+            csv = csv.replace(b'"2026-10";', f'"{ano}-{mes:02d}";'.encode())
+        csv = csv.replace(b'"2026-11-16"', f'"{carga}"'.encode())
+        saida[uf] = montar_zip({f"pda-024-icb-{uf}-{ano}_{mes:02d}.csv": csv})
+    return saida
+
+
 def autoindex(itens: list[tuple[str, str, str]]) -> str:
     """HTML de um índice Apache (o do servidor real) de ``(nome, data, tamanho)``."""
     linhas = [

@@ -13,12 +13,13 @@ import datetime as dt
 import decimal
 import json
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from conftest import ler, montar_zip
+from conftest import LINHAS_BASE_ICB, UFS_ICB, icb_mes, ler, montar_zip
 
 pytest.importorskip("quantilica.analytics.lake")
 
@@ -43,21 +44,21 @@ def _grava(raiz: Path, dataset: str, nome: str, conteudo: bytes) -> None:
     (pasta / nome).write_bytes(conteudo)
 
 
-def _montar_bruto(raiz: Path) -> Path:
-    """O bruto de fixture dos sete datasets, no layout do ``DataRepository``."""
-    icb = "icb-beneficiarios"
-    for ano, mes, uf, csv in (
-        (2026, 10, "ac", "icb/pda-024-icb-AC-2026_10.csv"),
-        (2021, 5, "sp", "icb/pda-024-icb-SP-2021_05.csv"),
-        (2026, 10, "xx", "icb/pda-024-icb-XX-2026_10.csv"),
-    ):
-        nome = f"pda-024-icb-{uf.upper()}-{ano}_{mes:02d}.csv"
+def _grava_icb(raiz: Path, ano: int, mes: int, **opcoes: Any) -> None:
+    """Os ZIPs de uma competência do ICB no bruto (um por UF, carimbo 07/12/2026)."""
+    for uf, zip_ in icb_mes(ano, mes, **opcoes).items():
         _grava(
             raiz,
-            icb,
-            f"{icb}_{ano}-{mes:02d}-{uf}@20261207.zip",
-            montar_zip({nome: ler(csv)}),
+            "icb-beneficiarios",
+            f"icb-beneficiarios_{ano}-{mes:02d}-{uf.lower()}@20261207.zip",
+            zip_,
         )
+
+
+def _montar_bruto(raiz: Path) -> Path:
+    """O bruto de fixture dos sete datasets, no layout do ``DataRepository``."""
+    _grava_icb(raiz, 2021, 5)
+    _grava_icb(raiz, 2026, 10)
     _grava(
         raiz,
         "operadoras-ativas",
@@ -153,57 +154,87 @@ def test_esquema_dos_descritores(lake: Path) -> None:
 # --- ICB ------------------------------------------------------------------------------
 
 
-def test_icb_particiona_por_competencia_e_uf(lake: Path) -> None:
-    pastas = sorted(
-        str(p.relative_to(lake / SOURCE_ID / "icb-beneficiarios"))
-        for p in (lake / SOURCE_ID / "icb-beneficiarios").glob("competencia=*/uf=*")
-    )
-    assert pastas == [
-        "competencia=2021-05/uf=SP",
-        "competencia=2026-10/uf=AC",
-        "competencia=2026-10/uf=XX",
-    ]
-    descritor = json.loads(
-        (lake / SOURCE_ID / "icb-beneficiarios/_dataset.json").read_text()
-    )
-    assert descritor["partition_keys"] == ["competencia", "uf"]
-    assert descritor["partition_types"] == {"competencia": "varchar", "uf": "varchar"}
+def test_icb_particiona_por_ano_e_mes_com_um_parquet_por_mes(lake: Path) -> None:
+    base = lake / SOURCE_ID / "icb-beneficiarios"
+    arquivos = sorted(str(p.relative_to(base)) for p in base.rglob("*.parquet"))
+    assert arquivos == [
+        "ano=2021/mes=05/icb-beneficiarios_2021-05.parquet",
+        "ano=2026/mes=10/icb-beneficiarios_2026-10.parquet",
+    ]  # 56 ZIPs, 2 Parquets
+    descritor = json.loads((base / "_dataset.json").read_text())
+    assert descritor["partition_keys"] == ["ano", "mes"]
+    assert descritor["partition_types"] == {"ano": "int", "mes": "varchar"}
 
 
-def test_icb_linhas_tipos_e_valores(lake: Path) -> None:
-    ac = _ler(lake, "icb-beneficiarios", "competencia=2026-10", "uf=AC")
+def _mes_icb(lake: Path, ano: int, mes: int) -> pl.DataFrame:
+    return _ler(lake, "icb-beneficiarios", f"ano={ano}", f"mes={mes:02d}")
+
+
+def test_icb_o_mes_tem_as_linhas_de_todas_as_ufs(lake: Path) -> None:
+    for ano, mes in ((2021, 5), (2026, 10)):
+        df = _mes_icb(lake, ano, mes)
+        assert df["sigla_uf_arquivo"].n_unique() == 28
+        assert set(df["sigla_uf_arquivo"]) == set(UFS_ICB)
+    # 26 UFs derivadas de AC (14 linhas), mais AC (14) e XX (6) em 2026-10
+    assert _mes_icb(lake, 2026, 10).height == 27 * LINHAS_BASE_ICB + 6
+    assert _mes_icb(lake, 2021, 5).height == 26 * LINHAS_BASE_ICB + 8 + LINHAS_BASE_ICB
+
+
+def test_icb_tipos_competencia_data_e_uf_arquivo(lake: Path) -> None:
+    mes = _mes_icb(lake, 2026, 10)
+    ac = mes.filter(pl.col("sigla_uf_arquivo") == "AC")
     assert ac.height == _linhas("icb/pda-024-icb-AC-2026_10.csv") == 14
-    assert ac.schema["quantidade_beneficiarios_ativos"] == pl.Int32
-    assert ac.schema["data_carga"] == pl.Date
+    assert mes.schema["competencia"] == pl.Date
+    assert mes["competencia"].unique().to_list() == [dt.date(2026, 10, 1)]
+    assert mes.schema["quantidade_beneficiarios_ativos"] == pl.Int32
+    assert mes.schema["data_carga"] == pl.Date
     assert ac["data_carga"].unique().to_list() == [dt.date(2026, 11, 16)]
-    # a competência é a chave de partição: o Parquet não a repete
-    assert "competencia" not in ac.columns
-    assert ac["sigla_uf"].unique().to_list() == ["AC"]
-    assert ac["cnpj_operadora"].str.len_chars().unique().to_list() == [14]
-    assert ac["codigo_operadora"].str.len_chars().unique().to_list() == [6]
-    assert ac["codigo_plano"].is_in(["-1"]).any()  # `-1` fica como a fonte publica
+    # a coluna de dado sigla_uf é a do CSV e vale o mesmo que a coluna de membro
+    assert (mes["sigla_uf"] == mes["sigla_uf_arquivo"]).all()
+    assert mes["cnpj_operadora"].str.len_chars().unique().to_list() == [14]
+    assert mes["codigo_operadora"].str.len_chars().unique().to_list() == [6]
+    assert mes["codigo_plano"].is_in(["-1"]).any()  # `-1` fica como a fonte publica
+
+
+def test_icb_origem_de_cada_linha_e_o_zip_da_uf(lake: Path) -> None:
+    mes = _mes_icb(lake, 2026, 10)
+    origens = mes.group_by("_origem").agg(pl.col("sigla_uf_arquivo").n_unique())
+    assert origens.height == 28 and (origens["sigla_uf_arquivo"] == 1).all()
+    assert "icb-beneficiarios_2026-10-sp" in set(mes["_origem"])
+    arquivo = next(
+        (lake / SOURCE_ID / "icb-beneficiarios" / "ano=2026").rglob("*.parquet")
+    )
+    membros = json.loads(_rodape(arquivo)["quantilica.members"])
+    assert len(membros) == 28
+    assert set(membros) == set(mes["_origem"])  # a chave do membro é o nome sem carimbo
+    assert sum(m["rows"] for m in membros.values()) == mes.height
+    assert {m["sigla_uf_arquivo"] for m in membros.values()} == set(UFS_ICB)
+    assert membros["icb-beneficiarios_2026-10-sp"]["origin_file"] == (
+        "icb-beneficiarios_2026-10-sp@20261207.zip"
+    )
 
 
 def test_icb_apostrofo_do_nome_do_municipio_sobrevive(lake: Path) -> None:
-    sp = _ler(lake, "icb-beneficiarios", "competencia=2021-05", "uf=SP")
+    sp = _mes_icb(lake, 2021, 5).filter(pl.col("sigla_uf_arquivo") == "SP")
     assert "Santa Bárbara d'Oeste" in sp["nome_municipio"].to_list()
 
 
 def test_icb_arquivo_xx_traz_municipio_nao_identificado(lake: Path) -> None:
-    xx = _ler(lake, "icb-beneficiarios", "competencia=2026-10", "uf=XX")
+    xx = _mes_icb(lake, 2026, 10).filter(pl.col("sigla_uf_arquivo") == "XX")
     assert xx["codigo_municipio_ibge_6_digitos"].unique().to_list() == ["-1"]
     assert xx["nome_municipio"].unique().to_list() == ["Não Identificado"]
 
 
 def test_icb_chave_declarada_nao_repete(lake: Path) -> None:
-    tudo = pl.scan_parquet(
-        str(lake / SOURCE_ID / "icb-beneficiarios" / "**" / "*.parquet"),
-        hive_partitioning=True,
-    ).collect()
     chave = [f.name for f in contrato("icb-beneficiarios").fields if f.chave_cruzamento]
-    assert "competencia" in chave and "codigo_municipio_ibge_6_digitos" in chave
-    chave = [c for c in chave if c in tudo.columns]
-    assert tudo.group_by(chave).len().filter(pl.col("len") > 1).height == 0
+    assert {
+        "competencia",
+        "codigo_municipio_ibge_6_digitos",
+        "sigla_uf_arquivo",
+    } <= set(chave)
+    for ano, mes in ((2021, 5), (2026, 10)):
+        df = _mes_icb(lake, ano, mes)
+        assert df.group_by(chave).len().filter(pl.col("len") > 1).height == 0
 
 
 # --- Cadop (dado pessoal) -------------------------------------------------------------
@@ -442,19 +473,22 @@ def test_nip_colunas_de_pessoa_ficam_marcadas() -> None:
 
 def test_benef_regiao_um_trimestre_por_membro(lake: Path) -> None:
     base = lake / SOURCE_ID / "benef-regiao"
-    assert sorted(p.name for p in base.glob("competencia=*")) == [
-        "competencia=2025-12",
-        "competencia=2026-03",
+    assert sorted(str(p.relative_to(base)) for p in base.glob("ano=*/mes=*")) == [
+        "ano=2025/mes=12",
+        "ano=2026/mes=03",
     ]
-    a = _ler(lake, "benef-regiao", "competencia=2025-12")
-    b = _ler(lake, "benef-regiao", "competencia=2026-03")
+    descritor = json.loads((base / "_dataset.json").read_text())
+    assert descritor["partition_keys"] == ["ano", "mes"]
+    a = _ler(lake, "benef-regiao", "ano=2025", "mes=12")
+    b = _ler(lake, "benef-regiao", "ano=2026", "mes=03")
     assert (
         (a.height, b.height)
         == (_linhas("regiao/tb_br_2512.csv"), _linhas("regiao/tb_br_2603.csv"))
         == (10, 12)
     )
     assert a.schema["beneficiarios_total"] == pl.Int32
-    assert "competencia" not in a.columns  # é a chave de partição
+    assert a.schema["competencia"] == pl.Date  # o 1º dia do mês do trimestre
+    assert a["competencia"].unique().to_list() == [dt.date(2025, 12, 1)]
     assert a["codigo_capital"].unique().sort().to_list() == [
         "000000",
         "330455",
@@ -472,7 +506,7 @@ def test_benef_regiao_um_trimestre_por_membro(lake: Path) -> None:
 def test_segunda_conversao_pula_tudo(bruto: Path, tmp_path: Path) -> None:
     primeiro = converter.convert(bruto, tmp_path / "lake")
     segundo = converter.convert(bruto, tmp_path / "lake")
-    assert primeiro.converted == 3 + 2 + 5 + 1 + 2 + 2 and primeiro.skipped == 0
+    assert primeiro.converted == 2 * 28 + 2 + 5 + 1 + 2 + 2 and primeiro.skipped == 0
     assert (segundo.converted, segundo.skipped, segundo.errors) == (
         0,
         primeiro.converted,
@@ -589,6 +623,8 @@ def test_arrow_do_contrato_bate_com_o_parquet(lake: Path) -> None:
         campos = {f.name: f for f in contrato(dataset).fields}
         for arquivo in (lake / SOURCE_ID / dataset).rglob("*.parquet"):
             for coluna in pq.read_schema(arquivo):
+                if coluna.name == "_origem":  # coluna do motor, fora do contrato
+                    continue
                 tipo = campos[coluna.name].tipo
                 if tipo in esperado:
                     assert coluna.type == esperado[tipo], (dataset, coluna.name)
@@ -615,7 +651,7 @@ def _parquets(lake: Path) -> dict[str, tuple[str, int]]:
     saida = {}
     for arquivo in sorted((lake / SOURCE_ID / "benef-regiao").rglob("*.parquet")):
         rodape = _rodape(arquivo)
-        saida[arquivo.parent.name] = (
+        saida[f"{arquivo.parent.parent.name}/{arquivo.parent.name}"] = (
             rodape["quantilica.origin_sha256"],
             pq.read_metadata(arquivo).num_rows,
         )
@@ -637,7 +673,7 @@ def test_regiao_lake_incremental_e_do_zero_ficam_iguais(tmp_path: Path) -> None:
     do_zero = tmp_path / "do-zero"
     assert converter.convert(raiz, do_zero, datasets=["benef-regiao"]).errors == []
 
-    esperado = {"competencia=2025-12", "competencia=2026-03", "competencia=2026-06"}
+    esperado = {"ano=2025/mes=12", "ano=2026/mes=03", "ano=2026/mes=06"}
     assert set(_parquets(incremental)) == esperado
     assert _parquets(do_zero) == _parquets(incremental)
     # cada trimestre vem do ZIP mais recente que o traz
@@ -649,9 +685,9 @@ def test_regiao_lake_incremental_e_do_zero_ficam_iguais(tmp_path: Path) -> None:
 
     origem = {k: v[0] for k, v in _parquets(do_zero).items()}
     assert origem == {
-        "competencia=2025-12": sha("benef-regiao@20261101.zip"),
-        "competencia=2026-03": sha("benef-regiao@20261201.zip"),
-        "competencia=2026-06": sha("benef-regiao@20261201.zip"),
+        "ano=2025/mes=12": sha("benef-regiao@20261101.zip"),
+        "ano=2026/mes=03": sha("benef-regiao@20261201.zip"),
+        "ano=2026/mes=06": sha("benef-regiao@20261201.zip"),
     }
 
 
@@ -724,3 +760,136 @@ def test_data_referencia_de_outro_trimestre_tambem_falha(tmp_path: Path) -> None
         raiz, tmp_path / "lake", datasets=["demonstracoes-contabeis"]
     )
     assert len(resultado.errors) == 1 and "2007-04-01" in resultado.errors[0]
+
+
+# --- ICB: o mês é um grupo; incompleto não fica publicado pela metade ----------------
+
+
+def _grupo_icb(lake: Path, ano: int, mes: int) -> Path:
+    return (
+        lake
+        / SOURCE_ID
+        / "icb-beneficiarios"
+        / f"ano={ano}"
+        / f"mes={mes:02d}"
+        / f"icb-beneficiarios_{ano}-{mes:02d}.parquet"
+    )
+
+
+def test_mes_do_icb_incompleto_nao_e_gravado_e_vira_erro(tmp_path: Path) -> None:
+    raiz = tmp_path / "raw"
+    _grava_icb(raiz, 2026, 10, ufs=("AC", "SP", "XX"))
+    resultado = converter.convert(
+        raiz, tmp_path / "lake", datasets=["icb-beneficiarios"]
+    )
+    assert resultado.converted == 0
+    assert len(resultado.errors) == 1
+    erro = resultado.errors[0]
+    assert "icb-beneficiarios_2026-10" in erro and "faltam 25 UF(s)" in erro
+    assert "AL" in erro and "TO" in erro and "SP" not in erro.split("(")[1]
+    assert not _grupo_icb(tmp_path / "lake", 2026, 10).exists()
+
+
+def test_uf_que_chega_depois_refaz_o_grupo_do_mes(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_icb(raiz, 2026, 10, ufs=("AC", "SP", "XX"))
+    converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    _grava_icb(
+        raiz, 2026, 10
+    )  # as 28, as 3 primeiras de novo (mesmo nome, mesmo conteúdo)
+    resultado = converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    assert resultado.errors == [] and resultado.converted == 28
+    df = pl.read_parquet(_grupo_icb(lake, 2026, 10))
+    assert df["sigla_uf_arquivo"].n_unique() == 28
+    assert df.height == 27 * LINHAS_BASE_ICB + 6
+    assert check_dataset(lake / SOURCE_ID / "icb-beneficiarios") == []
+    # e agora em dia: a segunda rodada pula o mês
+    de_novo = converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    assert (de_novo.converted, de_novo.skipped, de_novo.errors) == (0, 28, [])
+
+
+def test_regravacao_de_uma_uf_refaz_so_aquele_mes(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_icb(raiz, 2026, 10)
+    _grava_icb(raiz, 2021, 5)
+    converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    outro_mes = _rodape(_grupo_icb(lake, 2021, 5))["quantilica.converted_at"]
+    # a ANS regera o ZIP de SP de 2026-10 (carimbo novo, DT_CARGA nova)
+    nova = icb_mes(2026, 10, ufs=("SP",), carga="2026-12-20")["SP"]
+    _grava(raiz, "icb-beneficiarios", "icb-beneficiarios_2026-10-sp@20261220.zip", nova)
+    resultado = converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    assert resultado.errors == []
+    assert resultado.converted == 1  # só o ZIP regravado foi decodificado
+    assert resultado.skipped == 27 + 28  # as outras UFs do mês e o outro mês inteiro
+    mes = pl.read_parquet(_grupo_icb(lake, 2026, 10))
+    assert mes.height == 27 * LINHAS_BASE_ICB + 6  # nada em duplicidade
+    assert mes.filter(pl.col("sigla_uf_arquivo") == "SP")[
+        "data_carga"
+    ].unique().to_list() == [dt.date(2026, 12, 20)]
+    assert mes.filter(pl.col("sigla_uf_arquivo") == "AC")[
+        "data_carga"
+    ].unique().to_list() == [dt.date(2026, 11, 16)]
+    origem_sp = (
+        mes.filter(pl.col("sigla_uf_arquivo") == "SP")["_origem"].unique().to_list()
+    )
+    assert origem_sp == ["icb-beneficiarios_2026-10-sp"]
+    membros = json.loads(_rodape(_grupo_icb(lake, 2026, 10))["quantilica.members"])
+    assert membros["icb-beneficiarios_2026-10-sp"]["origin_file"].endswith(
+        "@20261220.zip"
+    )
+    # o grupo do outro mês nem foi tocado
+    assert _rodape(_grupo_icb(lake, 2021, 5))["quantilica.converted_at"] == outro_mes
+
+
+def test_uf_que_some_do_bruto_nao_apaga_nem_regrava_o_mes_completo(
+    tmp_path: Path,
+) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_icb(raiz, 2026, 10)
+    converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    antes = _grupo_icb(lake, 2026, 10).read_bytes()
+    (raiz / "icb-beneficiarios" / "icb-beneficiarios_2026-10-rj@20261207.zip").unlink()
+    resultado = converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    assert resultado.converted == 0 and len(resultado.errors) == 1
+    assert "faltam 1 UF(s) (RJ)" in resultado.errors[0]
+    assert (
+        _grupo_icb(lake, 2026, 10).read_bytes() == antes
+    )  # o mês publicado fica como está
+
+
+def test_zip_ilegivel_de_uma_uf_nao_publica_o_mes_pela_metade(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_icb(raiz, 2026, 10)
+    _grava(
+        raiz,
+        "icb-beneficiarios",
+        "icb-beneficiarios_2026-10-mg@20261207.zip",
+        b"nao e zip",
+    )
+    resultado = converter.convert(raiz, lake, datasets=["icb-beneficiarios"])
+    assert resultado.converted == 0
+    assert (
+        len(resultado.errors) == 1
+        and "icb-beneficiarios_2026-10" in resultado.errors[0]
+    )
+    assert not _grupo_icb(lake, 2026, 10).exists()
+
+
+def test_icb_inventario_um_planned_por_zip_vigente(tmp_path: Path) -> None:
+    raiz = tmp_path / "raw"
+    _grava_icb(raiz, 2026, 10)
+    _grava(
+        raiz,
+        "icb-beneficiarios",
+        "icb-beneficiarios_2026-10-sp@20261101.zip",
+        b"antigo",
+    )
+    plano = [
+        p
+        for p in converter.inventory(raiz)
+        if p.path.parent.name == "icb-beneficiarios"
+    ]
+    assert len(plano) == 29
+    assert sum(p.dataset == "icb-beneficiarios" for p in plano) == 28
+    antigo = next(p for p in plano if p.path.name.endswith("@20261101.zip"))
+    assert antigo.skip_reason == "superado"

@@ -50,9 +50,12 @@ Cadop) só produz um arquivo bruto novo, e um Parquet novo, se os bytes mudarem.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
+import tempfile
 import zipfile
 from collections.abc import Callable
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -62,10 +65,13 @@ try:
     from quantilica.analytics.lake import (
         ConvertResult,
         DatasetSpec,
+        GroupMember,
         LakeWriter,
         SpecLakeConverter,
+        sha256_file,
     )
     from quantilica.analytics.lake_comum import load_packaged_contract, one_line
+    from quantilica.analytics.lake_tipos import Conformed, TiposError, conform_polars
     from quantilica.analytics.schema import DataContract
     from quantilica.core.lake import (
         SCHEMA_VERSION,
@@ -82,6 +88,7 @@ except ImportError as exc:
     ) from exc
 
 from ans_fetcher import __version__
+from ans_fetcher.fontes import UFS_DO_ICB
 
 __all__ = [
     "DATASETS",
@@ -106,6 +113,13 @@ REGIAO = "benef-regiao"
 Particao = dict[str, str | int | None]
 
 _ICB = re.compile(r"^icb-beneficiarios_(?P<ano>\d{4})-(?P<mes>\d{2})-(?P<uf>[a-z]{2})$")
+
+#: Coluna física do ICB que o conversor grava para cada membro do grupo: a UF do ZIP de
+#: origem (``AC``... e ``XX``). É a coluna de membro do agrupamento; a coluna de
+#: dado ``sigla_uf`` é a do CSV e vale o mesmo.
+COLUNA_UF_ARQUIVO = "sigla_uf_arquivo"
+#: Sobe quando muda o que o conversor grava no grupo do ICB sem mudar o contrato.
+ICB_CONVERTER_VERSION = "1"
 _TRIMESTRE = re.compile(r"^demonstracoes-contabeis_(?P<ano>\d{4})-T(?P<tri>[1-4])$")
 _ANO = re.compile(r"^(?:hc-ressarcimento|nip)_(?P<ano>\d{4})$")
 _MEMBRO_REGIAO = re.compile(r"^tb_br_(?P<aa>\d{2})(?P<mes>\d{2})\.csv$", re.IGNORECASE)
@@ -133,10 +147,11 @@ def _achar(padrao: re.Pattern[str], path: Path) -> re.Match[str]:
     return achado
 
 
-def _particoes_icb(path: Path) -> Particao:
-    """``icb-beneficiarios_2026-10-ac@...zip`` -> ``competencia=2026-10``, ``uf=AC``."""
-    a = _achar(_ICB, path)
-    return {"competencia": f"{a['ano']}-{a['mes']}", "uf": a["uf"].upper()}
+def _particao_do_grupo(path: Path) -> Particao:
+    raise ValueError(
+        f"{path.name}: a partição do ICB vem do grupo do mês, não do arquivo; "
+        "converta por converter.convert()"
+    )
 
 
 def _particoes_trimestre(path: Path) -> Particao:
@@ -188,7 +203,7 @@ def _spec(
 
 
 SPECS: dict[str, DatasetSpec] = {
-    ICB: _spec(ICB, ("competencia", "uf"), _particoes_icb, members="*.csv"),
+    ICB: _spec(ICB, ("ano", "mes"), _particao_do_grupo, members="*.csv"),
     ATIVAS: _spec(ATIVAS, (), _sem_particao),
     CANCELADAS: _spec(CANCELADAS, (), _sem_particao),
     # Codificação por arquivo (UTF-8 ou Latin-1): ``detect`` com o plano B do Latin-1.
@@ -205,7 +220,7 @@ SPECS: dict[str, DatasetSpec] = {
         RESSARCIMENTO, ("ano",), _particoes_ano, decimal_comma=True, encoding="detect"
     ),
     NIP: _spec(NIP, ("ano",), _particoes_ano),
-    REGIAO: _spec(REGIAO, ("competencia",), _particao_do_membro, members="*.csv"),
+    REGIAO: _spec(REGIAO, ("ano", "mes"), _particao_do_membro, members="*.csv"),
 }
 
 DATASETS = tuple(SPECS)
@@ -232,15 +247,115 @@ def _arquivos(pasta: Path) -> list[Path]:
     )
 
 
-def _carimbar_esquema(dataset_dir: Path) -> None:
-    """``schema_version`` no ``_dataset.json`` também quando tudo foi pulado."""
+def _carimbar_esquema(
+    dataset_dir: Path,
+    contract: DataContract | None = None,
+    converter: str | None = None,
+) -> None:
+    """``schema_version`` e o contrato no ``_dataset.json``, também se tudo foi pulado.
+
+    O ``write_group`` não grava o contrato nem o conversor no descritor; o conversor do
+    ICB os põe aqui.
+    """
     try:
         descritor = DatasetDescriptor.load(dataset_dir)
     except (OSError, ValueError):
         return
-    if descritor.schema_version != SCHEMA_VERSION:
-        descritor.schema_version = SCHEMA_VERSION
+    antes = descritor.to_dict()
+    descritor.schema_version = SCHEMA_VERSION
+    if contract is not None:
+        descritor.contract_id = contract.dataset_id
+        descritor.contract_version = contract.version
+    if converter is not None:
+        descritor.converter = converter
+    if antes != descritor.to_dict():
         descritor.save(dataset_dir)
+
+
+def _nunca_lida() -> pl.LazyFrame:
+    raise AssertionError("membro lido durante a checagem de grupo em dia")
+
+
+def _pasta_de_trabalho(lake_dir: Path) -> Path:
+    """Onde extrair o CSV de um ZIP: ``QUANTILICA_LAKE_SCRATCH``, ou o próprio lake."""
+    base = os.environ.get("QUANTILICA_LAKE_SCRATCH")
+    pasta = Path(base) if base else lake_dir
+    pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
+
+
+def _grupos_icb(
+    raiz: Path, resultado: ConvertResult
+) -> dict[tuple[int, int], dict[str, Path]]:
+    """Os ZIPs vigentes do ICB por mês e UF: ``(ano, mes) -> {UF: ZIP}``."""
+    meses: dict[tuple[int, int], dict[str, Path]] = {}
+    for zip_path in cast("list[Path]", select_current(_arquivos(raiz / ICB))):
+        achado = _ICB.match(file_key(zip_path))
+        if achado is None:
+            resultado.errors.append(
+                f"{zip_path.name}: o nome não segue a convenção do bruto"
+            )
+            continue
+        mes = meses.setdefault((int(achado["ano"]), int(achado["mes"])), {})
+        mes[achado["uf"].upper()] = zip_path
+    return meses
+
+
+def _membro_icb(
+    zip_path: Path,
+    uf: str,
+    contract: DataContract | None,
+    pilha: ExitStack,
+    trabalho: Path,
+) -> GroupMember:
+    """O ZIP de uma UF já tipado pelo contrato, como membro do grupo do mês.
+
+    O CSV é extraído para a pasta de trabalho, lido como texto em fluxo, tipado pelo
+    contrato e gravado como Parquet temporário; o CSV é apagado em seguida, então só um
+    CSV está em disco por vez. O Parquet tipado vive na ``pilha`` até o grupo ser
+    gravado.
+    """
+    if contract is None:
+        raise ValueError(f"{ICB}: sem contrato de colunas")
+    pasta = Path(
+        pilha.enter_context(
+            tempfile.TemporaryDirectory(prefix=".ans-icb-", dir=trabalho)
+        )
+    )
+    with zipfile.ZipFile(zip_path) as zf:
+        nomes = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+        if len(nomes) != 1:
+            raise ValueError(
+                f"{zip_path.name}: esperava 1 CSV no ZIP, achei {len(nomes)}"
+            )
+        csv = Path(zf.extract(nomes[0], pasta))
+    lazy = pl.scan_csv(
+        csv, separator=";", quote_char='"', infer_schema=False, encoding="utf8"
+    )
+    try:
+        conforme: Conformed = conform_polars(
+            lazy, contract, partition_keys=("ano", "mes", COLUNA_UF_ARQUIVO)
+        )
+    except TiposError as exc:
+        raise ValueError(f"{zip_path.name}: {exc}") from exc
+    if not isinstance(
+        conforme.data, pl.LazyFrame
+    ):  # pragma: no cover - lazy entra, lazy sai
+        raise TypeError("o ICB é tipado em fluxo")
+    tipado = pasta / "tipado.parquet"
+    conforme.data.sink_parquet(tipado)
+    csv.unlink()
+    return GroupMember(
+        zip_path,
+        tipado,
+        key=file_key(zip_path),
+        sha256=sha256_file(zip_path),
+        columns={COLUNA_UF_ARQUIVO: uf},
+        contract=contract,
+        cast_nulls=conforme.cast_nulls,
+        cast_report=conforme.cast_report,
+        missing_columns=conforme.missing,
+    )
 
 
 def _versao(path: Path) -> tuple[str, str]:
@@ -347,13 +462,17 @@ class AnsLakeConverter(SpecLakeConverter):
         resultado = super().convert(
             input_dir,
             lake_dir,
-            datasets=[d for d in pedidos if d in SPECS and d != REGIAO],
+            datasets=[d for d in pedidos if d in SPECS and d not in (ICB, REGIAO)],
             force=force,
             if_converter_older=if_converter_older,
         )
         resultado.errors.extend(
             f"dataset desconhecido: {d}" for d in pedidos if d not in SPECS
         )
+        if ICB in pedidos:
+            self._converter_icb(
+                Path(input_dir), Path(lake_dir), resultado, force, if_converter_older
+            )
         if CONTABEIS in pedidos:
             _conferir_trimestres(Path(input_dir), Path(lake_dir), resultado)
         if REGIAO in pedidos:
@@ -361,6 +480,123 @@ class AnsLakeConverter(SpecLakeConverter):
                 Path(input_dir), Path(lake_dir), resultado, force, if_converter_older
             )
         return resultado
+
+    def _converter_icb(
+        self,
+        raiz: Path,
+        lake_dir: Path,
+        resultado: ConvertResult,
+        force: bool,
+        if_converter_older: bool | None,
+    ) -> None:
+        """Um Parquet por mês (``ano=/mes=``) com as 28 UFs, via ``write_group``.
+
+        Pela regra de agrupamento de partições, as UFs do mesmo mês vão num só arquivo
+        (``icb-beneficiarios_AAAA-MM.parquet``), com a UF do ZIP de origem na coluna
+        ``sigla_uf_arquivo``, a proveniência de cada ZIP em ``quantilica.members`` e o
+        nome do bruto em ``_origem``. O mês que o lake já tem com os mesmos ZIPs e o
+        mesmo contrato é pulado sem decodificar nada; um ZIP novo ou regravado refaz o
+        mês inteiro, e só ele.
+
+        **Mês incompleto não é gravado.** Com menos UFs que as 28 do ICB o grupo sairia
+        com menos beneficiários que o mês tem, e quem lesse o lake não teria sinal.
+        Então o mês fica de fora e vira erro com as UFs que faltam; se o lake já tem o
+        mês completo, ele fica como está (nada é regravado nem apagado) e o erro diz
+        o que sumiu do bruto. Quando a UF atrasada chega, o mês se completa e o grupo é
+        gravado.
+        """
+        meses = _grupos_icb(raiz, resultado)
+        if not meses:
+            return
+        spec = self.specs[ICB]
+        try:
+            contract = spec.resolved_contract()
+        except Exception as exc:  # noqa: BLE001 - o contrato inválido é erro do dataset
+            resultado.errors.append(f"{ICB}: contrato: {one_line(exc)}")
+            return
+        writer = LakeWriter(
+            lake_dir / self.source_id / ICB,
+            DatasetDescriptor(
+                source_id=self.source_id,
+                dataset_id=ICB,
+                alias=spec.alias,
+                partition_keys=list(spec.partition_keys),
+                partition_types=spec.partition_types,
+                schema_version=SCHEMA_VERSION,
+            ),
+            force=force,
+            converter_revision=self.revision,
+            if_converter_older=if_converter_older,
+        )
+        gravou = False
+        with writer.session():
+            for (ano, mes), por_uf in sorted(meses.items()):
+                gravou |= self._converter_mes_icb(
+                    writer, contract, lake_dir, ano, mes, por_uf, resultado
+                )
+        if gravou:
+            _carimbar_esquema(
+                writer.dataset_dir, contract, f"ans-fetcher {self.version}"
+            )
+
+    def _converter_mes_icb(  # noqa: PLR0913
+        self,
+        writer: LakeWriter,
+        contract: DataContract | None,
+        lake_dir: Path,
+        ano: int,
+        mes: int,
+        por_uf: dict[str, Path],
+        resultado: ConvertResult,
+    ) -> bool:
+        grupo = f"{ICB}_{ano:04d}-{mes:02d}"
+        faltam = sorted(UFS_DO_ICB - set(por_uf))
+        if faltam:
+            resultado.errors.append(
+                f"{grupo}: mês incompleto no bruto, faltam {len(faltam)} UF(s) "
+                f"({', '.join(faltam)}); o mês não foi gravado nem regravado"
+            )
+            return False
+        opcoes: dict[str, Any] = {
+            "partitions": {"ano": ano, "mes": f"{mes:02d}"},
+            "contract_version": contract.version if contract else None,
+            "converter_version": ICB_CONVERTER_VERSION,
+            "prune": True,
+        }
+        leves = [
+            GroupMember(
+                zip_path,
+                _nunca_lida,
+                key=file_key(zip_path),
+                sha256=sha256_file(zip_path),
+                columns={COLUNA_UF_ARQUIVO: uf},
+                contract=contract,
+            )
+            for uf, zip_path in sorted(por_uf.items())
+        ]
+        try:
+            if writer.is_current_group(grupo, leves, **opcoes):
+                resultado.skipped += len(leves)
+                return True
+            with ExitStack() as pilha:
+                trabalho = _pasta_de_trabalho(lake_dir)
+                membros = [
+                    _membro_icb(zip_path, uf, contract, pilha, trabalho)
+                    for uf, zip_path in sorted(por_uf.items())
+                ]
+                gravado = writer.write_group(
+                    grupo,
+                    membros,
+                    converter=f"ans-fetcher {self.version}",
+                    sort_by=[COLUNA_UF_ARQUIVO, "_origem"],
+                    **opcoes,
+                )
+        except Exception as exc:  # noqa: BLE001 - um mês ruim não derruba os outros
+            resultado.errors.append(f"{grupo}: {one_line(exc)}")
+            return False
+        resultado.converted += len(gravado.written)
+        resultado.skipped += len(gravado.kept)
+        return True
 
     def _converter_regiao(
         self,
@@ -422,7 +658,7 @@ class AnsLakeConverter(SpecLakeConverter):
         try:
             escrito = writer.write_duckdb(
                 zip_path,
-                partitions={"competencia": competencia},
+                partitions={"ano": int(competencia[:4]), "mes": competencia[5:]},
                 separator=spec.separator,
                 encoding=spec.encoding,
                 header=spec.header,

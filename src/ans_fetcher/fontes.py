@@ -18,6 +18,7 @@ __all__ = [
     "GRUPOS_ICB",
     "PASTAS",
     "PASTAS_DO_PDA",
+    "UFS_DO_ICB",
     "entrada_benef_regiao",
     "entrada_cadop",
 ]
@@ -42,6 +43,13 @@ GRUPOS_ICB = (
     GRUPO_RESSARCIMENTO,
     GRUPO_NIP,
     GRUPO_REGIAO,
+)
+
+#: As 28 UFs de cada competência do ICB: as 26 UFs, o DF e ``XX`` (UF não identificada).
+#: Uma competência com menos ZIPs que isto é grupo incompleto (ver ``lake.py``).
+UFS_DO_ICB = frozenset(
+    "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO "
+    "XX".split()
 )
 
 #: Pasta do PDA de cada grupo.

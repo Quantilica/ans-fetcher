@@ -1,6 +1,7 @@
 # Contrato de colunas do dataset ans/icb-beneficiarios: informações consolidadas de beneficiários (ICB): beneficiários de planos de saúde por operadora, município, sexo, faixa etária e plano, por competência e UF (`pda-024-icb-<UF>-AAAA_MM.csv`, dentro do ZIP)
 # Lido por ans_fetcher.lake.contrato(); descreve o CSV da ANS e o Parquet tipado que o
-# conversor grava (UTF-8, ponto e vírgula, aspas duplas em todos os textos).
+# conversor grava (UTF-8, ponto e vírgula, aspas duplas em todos os textos). O mês é um grupo
+# (um Parquet com as 28 UFs): `sigla_uf_arquivo` é a coluna de membro, gravada pelo conversor.
 # Escrito sobre dado real de dezembro/2026 (perfil de cada coluna: tamanhos, nulos, valores) e
 # revisado coluna a coluna: nomes, tipos, unidades e descrições à mão, com o dicionário da fonte.
 # colunas_extras = "erro": uma coluna nova da fonte derruba a conversão em vez de sumir.
@@ -13,10 +14,11 @@ colunas_extras = "erro"
 [[coluna]]
 nome = "competencia"
 nome_na_fonte = ["ID_CMPT_MOVEL"]
-tipo = "string"
+tipo = "date"
+formato = "aaaamm"
 obrigatoria = true
 chave_cruzamento = true
-descricao = "Competência dos dados, no formato `AAAA-MM`. É a chave de partição `competencia`: como o valor é igual ao da partição, o Parquet não o repete."
+descricao = "Competência dos dados (`AAAA-MM` na fonte), como o primeiro dia do mês. Coincide com as partições `ano` e `mes`."
 
 [[coluna]]
 nome = "codigo_operadora"
@@ -58,7 +60,7 @@ tipo = "string"
 limpeza = "aparar"
 obrigatoria = true
 chave_cruzamento = true
-descricao = "Sigla da UF de residência do beneficiário. `XX` é o arquivo dos beneficiários sem UF identificada. Repete a partição `uf`."
+descricao = "Sigla da UF de residência do beneficiário. `XX` é o arquivo dos beneficiários sem UF identificada. É a mesma UF da coluna de membro `sigla_uf_arquivo`."
 
 [[coluna]]
 nome = "codigo_municipio_ibge_6_digitos"
@@ -187,3 +189,10 @@ tipo = "date"
 formato = "ymd"
 obrigatoria = true
 descricao = "Data em que a ANS carregou a tabela (`AAAA-MM-DD`). Muda quando a ANS regera a competência."
+
+[[coluna]]
+nome = "sigla_uf_arquivo"
+nome_na_fonte = ["sigla_uf_arquivo"]
+tipo = "string"
+chave_cruzamento = true
+descricao = "UF do ZIP de origem da linha (`AC`... `TO` e `XX` para os beneficiários sem UF identificada), gravada pelo conversor: é a coluna de membro do grupo do mês e vale o mesmo que `sigla_uf`."
