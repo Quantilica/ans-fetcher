@@ -1,0 +1,54 @@
+{
+  "fonte": "ans",
+  "dataset": "demonstracoes-contabeis",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [
+    "ano",
+    "trimestre"
+  ],
+  "colunas": [
+    {
+      "nome": "data_referencia",
+      "tipos": [
+        "date32[day]"
+      ]
+    },
+    {
+      "nome": "registro_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_conta_contabil",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "descricao_conta",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "saldo_final",
+      "tipos": [
+        "decimal128(18, 2)"
+      ]
+    },
+    {
+      "nome": "data_carga",
+      "tipos": [
+        "timestamp[us]"
+      ]
+    },
+    {
+      "nome": "saldo_inicial",
+      "tipos": [
+        "decimal128(18, 2)"
+      ]
+    }
+  ],
+  "arquivos": 12
+}

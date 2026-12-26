@@ -1,0 +1,227 @@
+{
+  "fonte": "ans",
+  "dataset": "nip",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [
+    "ano"
+  ],
+  "colunas": [
+    {
+      "nome": "numero_demanda",
+      "tipos": [
+        "int64"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "data_abertura_demanda",
+      "tipos": [
+        "date32[day]"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "ano_referencia",
+      "tipos": [
+        "int32"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "mes_referencia",
+      "tipos": [
+        "int32"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "situacao_demanda",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "forma_contato_ans",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "assunto",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "registro_operadora",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "razao_social_operadora",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "modalidade_operadora",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "tipo_plano_contratado",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "epoca_adesao_plano",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "tipos_coberturas_contratadas",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "idade_beneficiario",
+      "tipos": [
+        "int32"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "sexo_beneficiario",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "uf_beneficiario",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "municipio_beneficiario",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "uf_local_atendimento",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "municipio_local_atendimento",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "codigo_municipio_local_atendimento_ibge_6_digitos",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "classificacao_nip",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "natureza_nip",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "situacao_nip",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "data_auto",
+      "tipos": [
+        "date32[day]"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "status_auto",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "numero_processo",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "resposta_beneficiario",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2011",
+      "periodo_fim": "2026"
+    }
+  ],
+  "arquivos": 2
+}

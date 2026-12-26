@@ -1,0 +1,118 @@
+---
+dataset:
+  id: benef-regiao
+  fonte: "ans"
+  titulo: "Beneficiários por região geográfica"
+  resumo: "Contagens de beneficiários de planos de saúde por competência trimestral, UF, capital, região metropolitana, tipo de contratação, segmentação, modalidade e faixa etária."
+  orgao: "Agência Nacional de Saúde Suplementar (ANS)"
+  pagina_oficial: "https://dadosabertos.ans.gov.br/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/"
+  licenca: "Sem licença declarada; dados públicos pela Lei 12.527/2011 (LAI) e Decreto 8.777/2016"
+  periodicidade: "trimestral: o ZIP traz um CSV por trimestre (quatro em 26/12/2026, de 2025-12 a 2026-09) e foi regerado em 07/12/2026"
+  cobertura: {inicio: "2025-12", fim: em-curso}
+  unidade: "beneficiários numa combinação de competência, UF, capital, região metropolitana, plano, modalidade e faixa etária (as colunas de quantidade são contagens)"
+  granularidade: {espacial: "UF, capital e região metropolitana", temporal: "trimestre"}
+  formato_bruto: "um ZIP (`benef_regiao_geog.zip`) com um CSV por trimestre (`tb_br_<AAMM>.csv`); ASCII, ponto e vírgula, sem aspas, CRLF; códigos numéricos com zeros à esquerda"
+  lake: {estado: convertido, particoes: [competencia], chave: [competencia, codigo_sexo, tipo_vigencia_plano, sigla_uf, codigo_capital, codigo_regiao_metropolitana, codigo_abrangencia, codigo_contratacao, codigo_segmentacao, codigo_modalidade, codigo_faixa_etaria], colunas: 13}
+  unidades_de_medida: {beneficiarios_total: "beneficiários", beneficiarios_medico_hospitalar: "beneficiários", beneficiarios_odontologico: "beneficiários"}
+  dados_pessoais: nenhum
+  eras:
+    []
+  revisado_em: 2026-12-26
+  versao_fetcher: 0.1.0
+---
+
+# Beneficiários por região geográfica
+
+## Resumo
+
+Contagens de beneficiários de planos de saúde cruzadas por trimestre, UF, capital, região metropolitana, abrangência e tipo de contratação do plano, segmentação, modalidade da operadora e faixa etária, em códigos numéricos (cujo significado está na coluna `Descrição` abaixo). É a visão regional do SIB com menos detalhe que o `icb-beneficiarios` (sem operadora nem município), mas com capital e região metropolitana.
+
+## Ficha técnica
+
+<!-- gerado:ficha -->
+
+| Campo | Valor |
+|---|---|
+| Dataset | `ans/benef-regiao` |
+| Órgão | Agência Nacional de Saúde Suplementar (ANS) |
+| Página oficial | https://dadosabertos.ans.gov.br/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/ |
+| Licença | Sem licença declarada; dados públicos pela Lei 12.527/2011 (LAI) e Decreto 8.777/2016 |
+| Periodicidade | trimestral: o ZIP traz um CSV por trimestre (quatro em 26/12/2026, de 2025-12 a 2026-09) e foi regerado em 07/12/2026 |
+| Cobertura | 2025-12 a em-curso |
+| Unidade (uma linha) | beneficiários numa combinação de competência, UF, capital, região metropolitana, plano, modalidade e faixa etária (as colunas de quantidade são contagens) |
+| Granularidade | espacial: UF, capital e região metropolitana; temporal: trimestre |
+| Formato bruto | um ZIP (`benef_regiao_geog.zip`) com um CSV por trimestre (`tb_br_<AAMM>.csv`); ASCII, ponto e vírgula, sem aspas, CRLF; códigos numéricos com zeros à esquerda |
+| Estado no lake | convertido |
+| Partições | `competencia` |
+| Chave | `competencia`, `codigo_sexo`, `tipo_vigencia_plano`, `sigla_uf`, `codigo_capital`, `codigo_regiao_metropolitana`, `codigo_abrangencia`, `codigo_contratacao`, `codigo_segmentacao`, `codigo_modalidade`, `codigo_faixa_etaria` |
+| Colunas | 13 |
+| Unidades de medida | `beneficiarios_total`: beneficiários; `beneficiarios_medico_hospitalar`: beneficiários; `beneficiarios_odontologico`: beneficiários |
+| Dados pessoais | nenhum |
+| Eras | nenhuma |
+| Revisado em | 2026-12-26 |
+| Versão do fetcher | 0.1.0 |
+
+## Origem e coleta
+
+- **Origem:** `https://dadosabertos.ans.gov.br/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` (21,7 MB em 26/12/2026; `Last-Modified` 07/12/2026), com quatro CSVs de ~33 MB (`tb_br_2512.csv`, `tb_br_2603.csv`, `tb_br_2606.csv` e `tb_br_2609.csv`). O nome é fixo. A pasta traz também o dicionário (`.pdf`), que o fetcher não baixa.
+- **No bruto:** `benef-regiao/benef-regiao@<AAAAMMDD>.zip`; o carimbo é o `Last-Modified`.
+- **Frescor:** `HEAD` com `ETag` e `Last-Modified`; o ZIP novo é baixado por inteiro.
+- **Janela do ZIP:** o ZIP traz só os trimestres recentes. Se a ANS tirar os mais antigos numa republicação, o lake **mantém** os que já converteu (cada trimestre é uma partição), e o bruto guarda os ZIPs anteriores; a partir de uma observação só, não se sabe a regra da janela.
+
+## Conteúdo
+
+- Uma linha por combinação de dimensões, com os beneficiários totais, os de plano médico-hospitalar e os de plano exclusivamente odontológico (`beneficiarios_total = beneficiarios_medico_hospitalar + beneficiarios_odontologico` em todas as linhas verificadas).
+- Verificado em 26/12/2026: os quatro trimestres do ZIP, 2.690.410 linhas (de 672.007 a 673.198 por trimestre), todas convertidas, sem repetição da chave declarada e sem valor nulo.
+- Os códigos seguem o dicionário da ANS (2017): sexo (`M` e `F`; `0` não informado), vigência (`A` e `P`), abrangência 1 a 6, contratação 1 a 4, segmentação em dois dígitos, modalidade 21 a 29 e 55, faixa etária de `00` a `27` e `99` (inconsistente). A coluna `Descrição` traz a tabela de cada um. Os trimestres verificados só trazem as modalidades 22 a 28.
+
+## Variáveis
+
+| Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
+|---|---|---|---|---|---|
+| `competencia` | `ID_CMPT` | texto | Competência do arquivo (`AAAA-MM`). É a chave de partição `competencia` (vem do nome do membro do ZIP): como o valor é igual ao da partição, o Parquet não o repete. | — | — |
+| `codigo_sexo` | `SEXO` | texto | Sexo do beneficiário: `M` (masculino) ou `F` (feminino); o dicionário da fonte também prevê `0` (não informado). | — | — |
+| `tipo_vigencia_plano` | `TP_VIGENCI` | texto | Época do contrato: `A` (anterior à Lei 9.656/1998) ou `P` (posterior). | — | — |
+| `sigla_uf` | `SG_UF` | texto | Sigla da UF (inclui `EX` exterior e `XX` não identificado). | — | — |
+| `codigo_capital` | `CD_CAPITAL` | texto | Código IBGE (6 dígitos, sem o dígito verificador) da capital, como texto; `000000` quando o beneficiário não é da capital. | — | — |
+| `codigo_regiao_metropolitana` | `CD_RM` | texto | Código da região metropolitana (5 caracteres), como texto; `00000` quando não é de região metropolitana e `XXXXX` quando não se identifica. | — | — |
+| `codigo_abrangencia` | `CD_ABRG` | texto | Abrangência do plano: 1 nacional, 2 grupo de estados, 3 estadual, 4 grupo de municípios, 5 municipal, 6 outra, 0 não informado. | — | — |
+| `codigo_contratacao` | `CD_CONTR` | texto | Tipo de contratação: 1 individual ou familiar, 2 coletivo empresarial, 3 coletivo por adesão, 4 coletivo não identificado, 0 não informado. | — | — |
+| `codigo_segmentacao` | `CD_SEGMENT` | texto | Segmentação do plano, em dois dígitos: 01 e 08 ambulatorial; 02, 03, 09, 10, 11 e 15 hospitalar; 06, 07, 12, 13 e 14 hospitalar e ambulatorial; 05 referência; 04 odontológico; 99 informado incorretamente; 00 não informado. | — | — |
+| `codigo_modalidade` | `MODALIDADE` | texto | Modalidade da operadora: 24 autogestão, 22 cooperativa médica, 27 filantropia, 25 e -1 medicina de grupo, 28 e 29 seguradora especializada em saúde, 23 cooperativa odontológica, 26 odontologia de grupo, 21 administradora, 55 administradora de benefícios. | — | — |
+| `codigo_faixa_etaria` | `CD_FAIXA_E` | texto | Faixa etária, em dois dígitos: 00 até 1 ano, 01 de 1 a 4 anos, 02 de 5 a 9... até 26 e 27 (80 anos ou mais); 99 inconsistente. Os códigos 04 a 25 agrupam de dois em dois. | — | — |
+| `beneficiarios_total` | `NR_BENEF_T` | inteiro | Quantidade total de beneficiários da combinação de colunas da linha. | beneficiários | — |
+| `beneficiarios_medico_hospitalar` | `NR_BENEF_M` | inteiro | Beneficiários de plano médico-hospitalar. | beneficiários | — |
+| `beneficiarios_odontologico` | `NR_BENEF_O` | inteiro | Beneficiários de plano exclusivamente odontológico. | beneficiários | — |
+
+## No lake
+
+- Dataset `benef-regiao`, particionado por `competencia=AAAA-MM`, um Parquet por trimestre. A partição vem do **nome do membro do ZIP** (`tb_br_2512.csv` é `competencia=2025-12`), lido um membro por vez; o `ID_CMPT` do CSV repete a partição e por isso não está no Parquet.
+- Tipos pelo contrato (`contratos/benef-regiao.columns.toml`): quantidades `int32`; todos os códigos como texto, para não perder os zeros à esquerda (`000000` é "não é capital", `00000` é "não é região metropolitana").
+- Um membro do ZIP que não seja `tb_br_<AAMM>.csv` vira aviso e fica só no bruto.
+
+## Cuidados de uso
+
+- **Códigos, não rótulos:** o lake guarda os códigos como a fonte publica; a tradução está no contrato e no dicionário da ANS.
+- **Sentinelas:** `XX` (UF não identificada) e `XXXXX` (região metropolitana não identificada) ficam como vieram.
+- **Dupla contagem entre trimestres:** cada trimestre é um retrato; não some `beneficiarios_total` de competências diferentes.
+- **Não substitui o `icb-beneficiarios`:** sem operadora nem município; use este conjunto para capital e região metropolitana.
+
+## Exemplos
+
+```python
+import polars as pl
+
+regiao = pl.scan_parquet("lake/ans/benef-regiao/**/*.parquet", hive_partitioning=True)
+por_uf = (
+    regiao.filter(pl.col("competencia") == "2026-09")
+    .group_by("sigla_uf")
+    .agg(pl.col("beneficiarios_total").sum().alias("beneficiarios"))
+    .sort("beneficiarios", descending=True)
+    .collect()
+)
+```
+
+## Referências
+
+- Dados abertos da ANS: https://dadosabertos.ans.gov.br/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/
+- Dicionário de dados: `dicionario_de_dados_beneficiarios_por_regiao_geografica.pdf`, na mesma pasta.

@@ -1,0 +1,89 @@
+{
+  "fonte": "ans",
+  "dataset": "benef-regiao",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [
+    "competencia"
+  ],
+  "colunas": [
+    {
+      "nome": "codigo_sexo",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "tipo_vigencia_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "sigla_uf",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_capital",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_regiao_metropolitana",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_abrangencia",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_contratacao",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_segmentacao",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_modalidade",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_faixa_etaria",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "beneficiarios_total",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "beneficiarios_medico_hospitalar",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "beneficiarios_odontologico",
+      "tipos": [
+        "int32"
+      ]
+    }
+  ],
+  "arquivos": 4
+}

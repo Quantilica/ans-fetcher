@@ -1,0 +1,35 @@
+{
+  "fonte": "ans",
+  "dataset": "hc-ressarcimento",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [
+    "ano"
+  ],
+  "colunas": [
+    {
+      "nome": "codigo_operadora",
+      "tipos": [
+        "string"
+      ],
+      "periodo_inicio": "2018",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "competencia",
+      "tipos": [
+        "date32[day]"
+      ],
+      "periodo_inicio": "2018",
+      "periodo_fim": "2026"
+    },
+    {
+      "nome": "percentual_hc",
+      "tipos": [
+        "decimal128(5, 2)"
+      ],
+      "periodo_inicio": "2018",
+      "periodo_fim": "2026"
+    }
+  ],
+  "arquivos": 2
+}

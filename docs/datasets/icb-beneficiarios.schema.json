@@ -1,0 +1,138 @@
+{
+  "fonte": "ans",
+  "dataset": "icb-beneficiarios",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [
+    "competencia",
+    "uf"
+  ],
+  "colunas": [
+    {
+      "nome": "codigo_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "razao_social_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cnpj_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "modalidade_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "sigla_uf",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_municipio_ibge_6_digitos",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "nome_municipio",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "sexo",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "faixa_etaria",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "faixa_etaria_reajuste",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "codigo_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "tipo_vigencia_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "tipo_contratacao_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "segmentacao_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "abrangencia_geografica_plano",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cobertura_assistencial",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "tipo_vinculo",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "quantidade_beneficiarios_ativos",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "quantidade_beneficiarios_aderidos",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "quantidade_beneficiarios_cancelados",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "data_carga",
+      "tipos": [
+        "date32[day]"
+      ]
+    }
+  ],
+  "arquivos": 7
+}

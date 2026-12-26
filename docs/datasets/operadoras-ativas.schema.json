@@ -1,0 +1,129 @@
+{
+  "fonte": "ans",
+  "dataset": "operadoras-ativas",
+  "gerado_em": "2026-12-26T03:04:59+00:00",
+  "particoes": [],
+  "colunas": [
+    {
+      "nome": "registro_operadora",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cnpj",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "razao_social",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "nome_fantasia",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "modalidade",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "logradouro",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "numero",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "complemento",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "bairro",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cidade",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "sigla_uf",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cep",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "ddd",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "telefone",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "fax",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "endereco_eletronico",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "representante",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "cargo_representante",
+      "tipos": [
+        "string"
+      ]
+    },
+    {
+      "nome": "regiao_comercializacao",
+      "tipos": [
+        "int32"
+      ]
+    },
+    {
+      "nome": "data_registro_ans",
+      "tipos": [
+        "date32[day]"
+      ]
+    }
+  ],
+  "arquivos": 1
+}
