@@ -245,6 +245,49 @@ def test_cadop_contatos_do_representante_ficam_marcados_como_dado_pessoal() -> N
         assert not descricoes["razao_social"].startswith("Dado pessoal")
 
 
+def test_cep_da_cadop_repoe_o_zero_inicial_perdido(lake: Path) -> None:
+    """A fonte perde o zero inicial (`1001000`, 7 dígitos): a norma do CEP o repõe."""
+    for dataset in ("operadoras-ativas", "operadoras-canceladas"):
+        cep = _ler(lake, dataset)["cep"]
+        assert "01001000" in cep.to_list(), dataset
+        assert cep.null_count() == 0
+        assert cep.str.len_chars().unique().to_list() == [8]
+
+
+def test_cep_truncado_pela_fonte_vira_nulo_e_nao_e_completado(tmp_path: Path) -> None:
+    """`4735` e `42600` (menos de 7 dígitos) são CEP truncado: nulo, com a contagem."""
+    linhas = ler("cadop/Relatorio_cadop_canceladas.csv").decode().splitlines()
+    corpo = (linhas[1:] * 60)[:480]
+    corpo[0] = corpo[0].replace('"01000000"', '"4735"')
+    corpo[1] = corpo[1].replace('"1001000"', '"42600"')
+    csv = "\n".join([linhas[0], *corpo, ""]).encode()
+    _grava(
+        tmp_path / "raw",
+        "operadoras-canceladas",
+        "operadoras-canceladas@20261225.csv",
+        csv,
+    )
+    resultado = converter.convert(
+        tmp_path / "raw", tmp_path / "lake", datasets=["operadoras-canceladas"]
+    )
+    assert resultado.errors == []
+    arquivo = next(
+        (tmp_path / "lake" / SOURCE_ID / "operadoras-canceladas").rglob("*.parquet")
+    )
+    cep = pl.read_parquet(arquivo)["cep"]
+    assert (
+        cep.null_count() == 2
+        and cep.str.len_chars().drop_nulls().unique().to_list() == [8]
+    )
+    assert json.loads(_rodape(arquivo)["quantilica.cast_nulls"]) == {"cep": 2}
+
+
+def test_contrato_do_cep_pede_digitos_tamanho_8_e_minimo_7() -> None:
+    for dataset in ("operadoras-ativas", "operadoras-canceladas"):
+        cep = next(f for f in contrato(dataset).fields if f.name == "cep")
+        assert (cep.limpeza, cep.tamanho, cep.minimo) == ("digitos", 8, 7)
+
+
 def test_cadop_canceladas_aceita_ddd_sem_digitos(lake: Path) -> None:
     df = _ler(lake, "operadoras-canceladas")
     assert "." in df["ddd"].to_list()  # registros antigos trazem `.` no DDD
@@ -378,6 +421,11 @@ def test_nip_linhas_nulos_e_dados_pessoais(lake: Path) -> None:
     )  # o valor absurdo da fonte fica como veio
     assert set(df["sexo_beneficiario"].drop_nulls()) == {"F", "M", "S"}
     assert df["data_auto"].dtype == pl.Date and df["data_auto"].null_count() > 0
+    # a fonte omite o zero à esquerda em parte dos registros (`05193`): o contrato os
+    # completa
+    registros = df["registro_operadora"].drop_nulls()
+    assert "005193" in registros.to_list()
+    assert registros.str.len_chars().unique().to_list() == [6]
     antigo = _ler(lake, "nip", "ano=2011")
     assert antigo["idade_beneficiario"].min() == -1
     assert (
@@ -544,3 +592,135 @@ def test_arrow_do_contrato_bate_com_o_parquet(lake: Path) -> None:
                 tipo = campos[coluna.name].tipo
                 if tipo in esperado:
                     assert coluna.type == esperado[tipo], (dataset, coluna.name)
+
+
+# --- benef-regiao: o ZIP novo não traz mais os trimestres antigos ---------------------
+
+
+def _zip_regiao(*trimestres: str) -> bytes:
+    """Um ZIP regional sintético: cada trimestre com linhas próprias (aaaa-mm no
+    valor)."""
+    membros = {}
+    for aamm in trimestres:
+        base = ler("regiao/tb_br_2512.csv").decode("ascii")
+        competencia = f"20{aamm[:2]}-{aamm[2:]}"
+        membros[f"tb_br_{aamm}.csv"] = base.replace("2025-12", competencia).encode(
+            "ascii"
+        )
+    return montar_zip(membros)
+
+
+def _parquets(lake: Path) -> dict[str, tuple[str, int]]:
+    """Por partição: o sha256 do ZIP de origem e as linhas (o que define o conteúdo)."""
+    saida = {}
+    for arquivo in sorted((lake / SOURCE_ID / "benef-regiao").rglob("*.parquet")):
+        rodape = _rodape(arquivo)
+        saida[arquivo.parent.name] = (
+            rodape["quantilica.origin_sha256"],
+            pq.read_metadata(arquivo).num_rows,
+        )
+    return saida
+
+
+def test_regiao_lake_incremental_e_do_zero_ficam_iguais(tmp_path: Path) -> None:
+    """v1 traz 2512 e 2603; v2, 2603 e 2606. O lake reconstruído guarda os três."""
+    raiz = tmp_path / "raw"
+    _grava(
+        raiz, "benef-regiao", "benef-regiao@20261101.zip", _zip_regiao("2512", "2603")
+    )
+    incremental = tmp_path / "incremental"
+    assert converter.convert(raiz, incremental, datasets=["benef-regiao"]).errors == []
+    _grava(
+        raiz, "benef-regiao", "benef-regiao@20261201.zip", _zip_regiao("2603", "2606")
+    )
+    assert converter.convert(raiz, incremental, datasets=["benef-regiao"]).errors == []
+    do_zero = tmp_path / "do-zero"
+    assert converter.convert(raiz, do_zero, datasets=["benef-regiao"]).errors == []
+
+    esperado = {"competencia=2025-12", "competencia=2026-03", "competencia=2026-06"}
+    assert set(_parquets(incremental)) == esperado
+    assert _parquets(do_zero) == _parquets(incremental)
+    # cada trimestre vem do ZIP mais recente que o traz
+    zips = {p.name: p for p in (raiz / "benef-regiao").glob("*.zip")}
+    import hashlib
+
+    def sha(nome: str) -> str:
+        return hashlib.sha256(zips[nome].read_bytes()).hexdigest()
+
+    origem = {k: v[0] for k, v in _parquets(do_zero).items()}
+    assert origem == {
+        "competencia=2025-12": sha("benef-regiao@20261101.zip"),
+        "competencia=2026-03": sha("benef-regiao@20261201.zip"),
+        "competencia=2026-06": sha("benef-regiao@20261201.zip"),
+    }
+
+
+def test_regiao_inventario_marca_superado_so_o_zip_sem_trimestre_proprio(
+    tmp_path: Path,
+) -> None:
+    raiz = tmp_path / "raw"
+    _grava(raiz, "benef-regiao", "benef-regiao@20261001.zip", _zip_regiao("2603"))
+    _grava(
+        raiz, "benef-regiao", "benef-regiao@20261101.zip", _zip_regiao("2512", "2603")
+    )
+    _grava(
+        raiz, "benef-regiao", "benef-regiao@20261201.zip", _zip_regiao("2603", "2606")
+    )
+    plano = {p.path.name: p for p in converter.inventory(raiz)}
+    assert plano["benef-regiao@20261001.zip"].skip_reason == "superado"  # só tem 2603
+    assert (
+        plano["benef-regiao@20261101.zip"].dataset == "benef-regiao"
+    )  # único com 2512
+    assert plano["benef-regiao@20261201.zip"].dataset == "benef-regiao"
+
+
+# --- demonstrações: a data tem de cair no 1º dia do trimestre da partição -------------
+
+
+def test_data_referencia_fora_do_primeiro_dia_do_trimestre_falha(
+    tmp_path: Path,
+) -> None:
+    """Uma grafia com dia e mês trocados dá data válida e errada: o arquivo falha."""
+    raiz = tmp_path / "raw"
+    csv = ler("dc/1T2007.csv").replace(b"01/01/2007", b"04/01/2007")  # 4 de janeiro
+    _grava(
+        raiz,
+        "demonstracoes-contabeis",
+        "demonstracoes-contabeis_2007-T1@20261207.zip",
+        montar_zip({"1T2007.csv": csv}),
+    )
+    certo = ler("dc/3T2026.csv")
+    _grava(
+        raiz,
+        "demonstracoes-contabeis",
+        "demonstracoes-contabeis_2026-T3@20261207.zip",
+        montar_zip({"3T2026.csv": certo}),
+    )
+    resultado = converter.convert(
+        raiz, tmp_path / "lake", datasets=["demonstracoes-contabeis"]
+    )
+    assert len(resultado.errors) == 1
+    assert "demonstracoes-contabeis_2007-T1" in resultado.errors[0]
+    assert "esperado 2007-01-01" in resultado.errors[0]
+    base = tmp_path / "lake" / SOURCE_ID / "demonstracoes-contabeis"
+    assert not list(
+        base.glob("ano=2007/**/*.parquet")
+    )  # o arquivo ruim não fica no lake
+    assert list(base.glob("ano=2026/**/*.parquet"))  # o bom fica
+    assert resultado.converted == 1
+
+
+def test_data_referencia_de_outro_trimestre_tambem_falha(tmp_path: Path) -> None:
+    """``01/04/2007`` num arquivo de 2007-T1: data válida, trimestre errado."""
+    raiz = tmp_path / "raw"
+    csv = ler("dc/1T2007.csv").replace(b"01/01/2007", b"01/04/2007")
+    _grava(
+        raiz,
+        "demonstracoes-contabeis",
+        "demonstracoes-contabeis_2007-T1@20261207.zip",
+        montar_zip({"1T2007.csv": csv}),
+    )
+    resultado = converter.convert(
+        raiz, tmp_path / "lake", datasets=["demonstracoes-contabeis"]
+    )
+    assert len(resultado.errors) == 1 and "2007-04-01" in resultado.errors[0]

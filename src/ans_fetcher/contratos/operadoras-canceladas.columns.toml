@@ -97,8 +97,11 @@ descricao = "Sigla da UF do endereço da sede."
 nome = "cep"
 nome_na_fonte = ["CEP"]
 tipo = "string"
-limpeza = "aparar"
-descricao = "CEP do endereço da sede, 8 dígitos, como texto."
+limpeza = "digitos"
+tamanho = 8
+minimo = 7
+max_invalid_frac = 0.005
+descricao = "CEP do endereço da sede, 8 dígitos sem máscara, como texto, com os zeros à esquerda (a fonte perde o zero inicial em alguns registros: `9318000` vira `09318000`). Um valor com menos de 7 dígitos (`4735`, `42600`) é um CEP truncado pela fonte: vira nulo, não é completado com zeros, e a contagem fica em `quantilica.cast_nulls` do rodapé."
 
 [[coluna]]
 nome = "ddd"

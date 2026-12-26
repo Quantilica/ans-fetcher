@@ -34,6 +34,14 @@ Parquet e listada em ``quantilica.missing_columns``.
 A codificação das demonstrações contábeis é detectada por arquivo: UTF-8 até 2006 e
 desde 2021-T4 (com exceções), Latin-1 de 2007 a 2021-T3. Os demais conjuntos são UTF-8.
 
+No ``benef-regiao`` o ZIP só guarda os trimestres recentes: cada trimestre é convertido
+do ZIP mais recente que o contém (todos os ZIPs do bruto são varridos), então o lake
+reconstruído do zero é igual ao lake atualizado a cada ZIP novo. As demonstrações
+contábeis têm ainda uma conferência: ``data_referencia`` tem de ser o 1º dia do
+trimestre da partição, ou o arquivo falha (uma grafia de data com dia e mês trocados
+daria uma data válida e errada). O CEP da Cadop tem 8 dígitos; um CEP com menos de 7 é
+truncado e vira nulo.
+
 A idempotência do ``LakeWriter`` é por arquivo de origem (``sha256``): o ZIP regerado
 com o mesmo conteúdo não reconverte. O que a ANS regera todo dia sem mudar o dado (a
 Cadop) só produz um arquivo bruto novo, e um Parquet novo, se os bytes mudarem.
@@ -41,6 +49,7 @@ Cadop) só produz um arquivo bruto novo, e um Parquet novo, se os bytes mudarem.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import zipfile
 from collections.abc import Callable
@@ -49,6 +58,7 @@ from pathlib import Path
 from typing import Any, cast
 
 try:
+    import polars as pl
     from quantilica.analytics.lake import (
         ConvertResult,
         DatasetSpec,
@@ -99,6 +109,7 @@ _ICB = re.compile(r"^icb-beneficiarios_(?P<ano>\d{4})-(?P<mes>\d{2})-(?P<uf>[a-z
 _TRIMESTRE = re.compile(r"^demonstracoes-contabeis_(?P<ano>\d{4})-T(?P<tri>[1-4])$")
 _ANO = re.compile(r"^(?:hc-ressarcimento|nip)_(?P<ano>\d{4})$")
 _MEMBRO_REGIAO = re.compile(r"^tb_br_(?P<aa>\d{2})(?P<mes>\d{2})\.csv$", re.IGNORECASE)
+_CARIMBO = re.compile(r"@(?P<carimbo>[0-9T]+)(?=\.|$)")
 
 #: Primeiro ano do século que o ``AAMM`` do nome do membro de ``benef-regiao`` completa
 #: (``2512`` é dezembro de 2025): a série começa em 2017.
@@ -232,6 +243,90 @@ def _carimbar_esquema(dataset_dir: Path) -> None:
         descritor.save(dataset_dir)
 
 
+def _versao(path: Path) -> tuple[str, str]:
+    """O carimbo ``@AAAAMMDD`` do bruto (sem carimbo, a versão mais antiga) e o nome."""
+    achado = _CARIMBO.search(path.name)
+    return (achado["carimbo"] if achado else "", path.name)
+
+
+def _membros_regiao(
+    raiz: Path, resultado: ConvertResult | None = None
+) -> tuple[dict[str, tuple[Path, str]], list[Path]]:
+    """Os trimestres do ``benef-regiao`` e o ZIP de onde cada um se converte.
+
+    Varre todos os ZIPs do bruto, do mais antigo ao mais novo: o trimestre fica com o
+    membro do ZIP mais recente que o contém. Devolve também os ZIPs que fornecem pelo
+    menos um trimestre (os demais, com todos os trimestres já em ZIP mais novo, são
+    versões superadas). ZIP ilegível e membro desconhecido vão para ``resultado``.
+    """
+    escolhidos: dict[str, tuple[Path, str]] = {}
+    for zip_path in sorted(_arquivos(raiz / REGIAO), key=_versao):
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                nomes = [i.filename for i in zf.infolist() if not i.is_dir()]
+        except (OSError, zipfile.BadZipFile) as exc:
+            if resultado is not None:
+                resultado.errors.append(f"{zip_path.name}: ZIP ilegível: {exc}")
+            continue
+        for nome in sorted(nomes):
+            achado = _MEMBRO_REGIAO.match(nome)
+            if achado is None:
+                if resultado is not None and zip_path == _versao_mais_nova(raiz):
+                    resultado.warnings.append(
+                        f"{zip_path.name}: membro {nome} sem tabela (fica só no bruto)"
+                    )
+                continue
+            competencia = f"{_SECULO + int(achado['aa'])}-{achado['mes']}"
+            escolhidos[competencia] = (zip_path, nome)
+    usados = sorted({zip_path for zip_path, _ in escolhidos.values()}, key=_versao)
+    return escolhidos, usados
+
+
+def _versao_mais_nova(raiz: Path) -> Path | None:
+    zips = sorted(_arquivos(raiz / REGIAO), key=_versao)
+    return zips[-1] if zips else None
+
+
+def _conferir_trimestres(raiz: Path, lake_dir: Path, resultado: ConvertResult) -> None:
+    """Confere que ``data_referencia`` cai no 1º dia do trimestre da partição.
+
+    O CSV das demonstrações escreve a data de três jeitos (``AAAA-MM-DD``,
+    ``DD/MM/AAAA`` e ``AAAA/MM/DD``); uma grafia que o contrato leia com o dia e o mês
+    trocados daria uma data válida e errada. O arquivo que viola não fica no lake: o
+    Parquet é apagado e o erro entra no resultado.
+    """
+    arquivos = cast("list[Path]", select_current(_arquivos(raiz / CONTABEIS)))
+    for path in arquivos:
+        try:
+            particao = _particoes_trimestre(path)
+        except ValueError:
+            continue
+        ano, tri = int(particao["ano"] or 0), int(str(particao["trimestre"])[1:])
+        esperado = dt.date(ano, (tri - 1) * 3 + 1, 1)
+        parquet = (
+            lake_dir
+            / SOURCE_ID
+            / CONTABEIS
+            / f"ano={ano}"
+            / f"trimestre=T{tri}"
+            / f"{file_key(path)}.parquet"
+        )
+        if not parquet.is_file():
+            continue
+        coluna = pl.read_parquet(parquet, columns=["data_referencia"])[
+            "data_referencia"
+        ]
+        menor, maior = coluna.min(), coluna.max()
+        if menor != esperado or maior != esperado:
+            parquet.unlink()
+            if resultado.converted:
+                resultado.converted -= 1
+            resultado.errors.append(
+                f"{path.name}: data_referencia de {menor} a {maior}, esperado "
+                f"{esperado} (1º dia de T{tri}/{ano}): grafia de data trocada?"
+            )
+
+
 class AnsLakeConverter(SpecLakeConverter):
     """Conversor por especificação: um arquivo por vez, o ZIP regional por membro."""
 
@@ -259,6 +354,8 @@ class AnsLakeConverter(SpecLakeConverter):
         resultado.errors.extend(
             f"dataset desconhecido: {d}" for d in pedidos if d not in SPECS
         )
+        if CONTABEIS in pedidos:
+            _conferir_trimestres(Path(input_dir), Path(lake_dir), resultado)
         if REGIAO in pedidos:
             self._converter_regiao(
                 Path(input_dir), Path(lake_dir), resultado, force, if_converter_older
@@ -273,8 +370,15 @@ class AnsLakeConverter(SpecLakeConverter):
         force: bool,
         if_converter_older: bool | None,
     ) -> None:
-        brutos = cast("list[Path]", select_current(_arquivos(raiz / REGIAO)))
-        if not brutos:
+        """Converte cada trimestre do ZIP mais recente que o traz.
+
+        O ZIP regional só guarda os trimestres recentes: o ZIP novo deixa de trazer os
+        mais antigos. Por isso o conversor varre **todos** os ZIPs do bruto e converte,
+        para cada trimestre, o membro do ZIP mais recente que o contém. Assim o lake
+        reconstruído do zero fica igual ao lake atualizado a cada ZIP novo.
+        """
+        escolhidos, _ = _membros_regiao(raiz, resultado)
+        if not escolhidos:
             return
         spec = self.specs[REGIAO]
         try:
@@ -298,60 +402,46 @@ class AnsLakeConverter(SpecLakeConverter):
         )
         gravou = False
         with writer.session():
-            for zip_path in brutos:
-                gravou |= self._converter_membros(
-                    writer, spec, contract, zip_path, resultado
+            for competencia, (zip_path, nome) in sorted(escolhidos.items()):
+                gravou |= self._converter_membro(
+                    writer, spec, contract, zip_path, nome, competencia, resultado
                 )
         if gravou:
             _carimbar_esquema(writer.dataset_dir)
 
-    def _converter_membros(
+    def _converter_membro(  # noqa: PLR0913
         self,
         writer: LakeWriter,
         spec: DatasetSpec,
         contract: DataContract | None,
         zip_path: Path,
+        nome: str,
+        competencia: str,
         resultado: ConvertResult,
     ) -> bool:
         try:
-            with zipfile.ZipFile(zip_path) as zf:
-                nomes = [i.filename for i in zf.infolist() if not i.is_dir()]
-        except (OSError, zipfile.BadZipFile) as exc:
-            resultado.errors.append(f"{zip_path.name}: ZIP ilegível: {exc}")
+            escrito = writer.write_duckdb(
+                zip_path,
+                partitions={"competencia": competencia},
+                separator=spec.separator,
+                encoding=spec.encoding,
+                header=spec.header,
+                contract=contract,
+                converter=f"ans-fetcher {self.version}",
+                decimal_comma=spec.decimal_comma,
+                members=_glob_exato(nome),
+                quote=spec.quote,
+                escape=spec.escape,
+                parallel=spec.parallel,
+            )
+        except Exception as exc:  # noqa: BLE001 - um membro ruim não derruba os outros
+            resultado.errors.append(f"{nome}: {one_line(exc)}")
             return False
-        gravou = False
-        for nome in sorted(nomes):
-            achado = _MEMBRO_REGIAO.match(nome)
-            if achado is None:
-                resultado.warnings.append(
-                    f"{zip_path.name}: membro {nome} sem tabela (fica só no bruto)"
-                )
-                continue
-            competencia = f"{_SECULO + int(achado['aa'])}-{achado['mes']}"
-            try:
-                escrito = writer.write_duckdb(
-                    zip_path,
-                    partitions={"competencia": competencia},
-                    separator=spec.separator,
-                    encoding=spec.encoding,
-                    header=spec.header,
-                    contract=contract,
-                    converter=f"ans-fetcher {self.version}",
-                    decimal_comma=spec.decimal_comma,
-                    members=_glob_exato(nome),
-                    quote=spec.quote,
-                    escape=spec.escape,
-                    parallel=spec.parallel,
-                )
-            except Exception as exc:  # noqa: BLE001 - um membro ruim não derruba os outros
-                resultado.errors.append(f"{nome}: {one_line(exc)}")
-                continue
-            gravou = True
-            if escrito.status == "skipped":
-                resultado.skipped += 1
-            else:
-                resultado.converted += 1
-        return gravou
+        if escrito.status == "skipped":
+            resultado.skipped += 1
+        else:
+            resultado.converted += 1
+        return True
 
     def inventory(self, input_dir: Path) -> list[Planned]:
         """Um ``Planned`` por arquivo bruto: o dataset que ele alimenta ou o motivo.
@@ -367,7 +457,11 @@ class AnsLakeConverter(SpecLakeConverter):
         planejado: list[Planned] = []
         for dataset in SPECS:
             arquivos = _arquivos(raiz / dataset)
-            vigentes = set(cast("list[Path]", select_current(arquivos)))
+            if dataset == REGIAO:
+                _, usados = _membros_regiao(raiz)
+                vigentes = set(usados)
+            else:
+                vigentes = set(cast("list[Path]", select_current(arquivos)))
             planejado.extend(
                 Planned(p, dataset=dataset)
                 if p in vigentes
