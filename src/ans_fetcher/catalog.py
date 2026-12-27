@@ -4,26 +4,24 @@ conjunto.
 Cada grupo é um ``dataset_id`` (norma de identificadores): pasta do bruto, pasta do lake
 e página ``docs/datasets/<grupo>.md``.
 
-==========================  ==========================================  ============
-grupo                       arquivo na fonte                            entradas
-==========================  ==========================================  ============
-``icb-beneficiarios``       ``AAAAMM/pda-024-icb-<UF>-AAAA_MM.zip``     lidas da
-listagem ``operadoras-ativas``       ``Relatorio_cadop.csv``                     1 (nome
-fixo) ``operadoras-canceladas``   ``Relatorio_cadop_canceladas.csv``          1 (nome
-fixo) ``demonstracoes-contabeis`` ``AAAA/<n>TAAAA.zip`` (e cinco outras       lidas da
-listagem
-                            grafias)
-``hc-ressarcimento``        ``HC_AAAA.csv``                             lidas da
-listagem ``nip``                     ``pda-013-...-nip-AAAA.csv``                lidas
-da listagem ``benef-regiao``            ``benef_regiao_geog.zip``                   1
-(nome fixo)
-==========================  ==========================================  ============
+.. code-block:: text
+
+    grupo                    arquivo na fonte                       entradas
+    icb-beneficiarios        AAAAMM/pda-024-icb-<UF>-AAAA_MM.zip    lidas da listagem
+    operadoras-ativas        Relatorio_cadop.csv                    1 (nome fixo)
+    operadoras-canceladas    Relatorio_cadop_canceladas.csv         1 (nome fixo)
+    demonstracoes-contabeis  AAAA/<n>TAAAA.zip (e cinco grafias)    lidas da listagem
+    hc-ressarcimento         HC_AAAA.csv                            lidas da listagem
+    nip                      pda-013-...-nip-AAAA.csv               lidas da listagem
+    benef-regiao             benef_regiao_geog.zip                  1 (data da listagem)
 
 O catálogo **não** fixa ano nem mês final: as entradas de período vêm da listagem do
 servidor (``discover.py``), então o primeiro arquivo de 2027 aparece sozinho no dia em
-que a ANS o publicar. Os três arquivos de nome fixo (a Cadop, regerada todo dia, e o ZIP
-de beneficiários por região) não pedem listagem; ``quantilica ans discover`` confere que
-continuam lá.
+que a ANS o publicar. A Cadop (regerada todo dia) tem nome fixo e não pede listagem. O
+ZIP de beneficiários por região também tem nome fixo no servidor, mas o nome lógico da
+entrada leva a data da listagem (``benef-regiao_2026-12-07``): cada ZIP regravado é um
+arquivo bruto novo, e o anterior fica guardado. ``quantilica ans discover`` confere que
+os arquivos continuam lá.
 
 O TISS, o SIB e o RPC/NTRP ficam para versões futuras (volume).
 """
@@ -44,7 +42,6 @@ from .fontes import (
     GRUPO_REGIAO,
     GRUPO_RESSARCIMENTO,
     GRUPOS_ICB,
-    entrada_benef_regiao,
     entrada_cadop,
 )
 
@@ -117,8 +114,6 @@ def _entradas(
 ) -> list[DatasetEntry]:
     if grupo in (GRUPO_ATIVAS, GRUPO_CANCELADAS):
         return [entrada_cadop(grupo, base)]
-    if grupo == GRUPO_REGIAO:
-        return [entrada_benef_regiao(base)]
     achados = descobrir(client, grupo, base, tolerar=falhas is not None)
     if falhas is not None:
         falhas.update(achados.falhas)

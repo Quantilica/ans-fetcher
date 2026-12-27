@@ -90,6 +90,74 @@ def test_arquivos_fixos_nao_pedem_listagem(servidor: FakeAns, cliente) -> None:
     assert {e["id"] for e in entradas} == {"operadoras-ativas", "operadoras-canceladas"}
 
 
+PASTA_REGIAO = "dados_de_beneficiarios_por_regiao_geografica"
+PAGINA_REGIAO = f"/FTP/PDA/{PASTA_REGIAO}/"
+
+
+def test_regiao_nome_logico_leva_a_data_da_listagem(
+    servidor: FakeAns, cliente, tmp_path: Path
+) -> None:
+    (entrada,) = list_datasets("benef-regiao", client=cliente, base=servidor.pda)
+    assert entrada["id"] == "benef-regiao_2026-12-07"
+    assert (entrada["year"], entrada["month"], entrada["day"]) == (2026, 12, 7)
+    assert entrada["url"] == servidor.pda + f"{PASTA_REGIAO}/benef_regiao_geog.zip"
+    caminho = DataRepository(tmp_path).path_for_entry(entrada)
+    assert caminho.name == "benef-regiao_2026-12-07.zip"
+    assert file_key(caminho.name) == entrada["id"]
+    # o carimbo é só do arquivo baixado: o id não muda com ele
+    from datetime import date
+
+    carimbado = DataRepository(tmp_path).path_for_entry(
+        entrada, last_modified=date(2026, 12, 8)
+    )
+    assert carimbado.name == "benef-regiao_2026-12-07@20261208.zip"
+    assert file_key(carimbado.name) == entrada["id"]
+
+
+def test_regiao_o_mesmo_zip_da_sempre_o_mesmo_nome(servidor: FakeAns, cliente) -> None:
+    """O nome vem só da listagem: a hora e o ``Last-Modified`` do HEAD não entram."""
+    primeira = list_datasets("benef-regiao", client=cliente, base=servidor.pda)
+    servidor.arquivo(
+        PASTA_REGIAO, "benef_regiao_geog.zip", b"x", '"a-1"', (2026, 12, 6)
+    )
+    pagina = servidor.pages[PAGINA_REGIAO]
+    servidor.pages[PAGINA_REGIAO] = pagina.replace(
+        "2026-12-07 09:22", "2026-12-07 23:58"
+    )
+    assert list_datasets("benef-regiao", client=cliente, base=servidor.pda) == primeira
+
+
+def test_regiao_zip_regravado_em_outro_dia_e_outro_nome(
+    servidor: FakeAns, cliente
+) -> None:
+    servidor.pages[PAGINA_REGIAO] = servidor.pages[PAGINA_REGIAO].replace(
+        "2026-12-07 09:22", "2027-03-05 08:10"
+    )
+    (entrada,) = list_datasets("benef-regiao", client=cliente, base=servidor.pda)
+    assert entrada["id"] == "benef-regiao_2027-03-05"
+
+
+@pytest.mark.parametrize("data", ["", "-", "07-Dec-2026 09:22", "2026-13-07 09:22"])
+def test_regiao_sem_data_legivel_e_erro_de_listagem_nunca_nome_chutado(
+    servidor: FakeAns, cliente, data: str
+) -> None:
+    servidor.pages[PAGINA_REGIAO] = servidor.pages[PAGINA_REGIAO].replace(
+        "2026-12-07 09:22", data
+    )
+    with pytest.raises(DescobertaError, match="data legível"):
+        list_datasets("benef-regiao", client=cliente, base=servidor.pda)
+    falhas: dict[str, str] = {}
+    entradas = list_datasets(
+        "benef-regiao", client=cliente, base=servidor.pda, falhas=falhas
+    )
+    assert entradas == [] and list(falhas) == ["benef-regiao"]
+
+
+def test_regiao_pede_a_listagem_uma_vez(servidor: FakeAns, cliente) -> None:
+    list_datasets("benef-regiao", client=cliente, base=servidor.pda)
+    assert servidor.count("GET", PAGINA_REGIAO) == 1
+
+
 def test_grupos_e_apelidos(servidor: FakeAns, cliente) -> None:
     assert resolve_group("cadop") == ["operadoras-ativas", "operadoras-canceladas"]
     assert resolve_group("nip") == ["nip"]

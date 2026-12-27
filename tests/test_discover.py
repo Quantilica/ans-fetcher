@@ -602,6 +602,50 @@ def test_competencia_nova_so_aparece_contra_o_bruto_local(
     assert relatorio.has_changes
 
 
+def test_regiao_zip_novo_so_aparece_contra_o_bruto_local(
+    servidor: FakeAns, cliente, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    (out / "benef-regiao").mkdir(parents=True)
+    (out / "benef-regiao" / "benef-regiao_2026-12-07@20261207.zip").write_bytes(b"x")
+    em_dia = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert [n for n in em_dia.novas if n["group"] == "benef-regiao"] == []
+    assert em_dia.lacunas == []  # a série do benef-regiao sai dos membros do ZIP
+
+    # a ANS regravou o ZIP: a listagem traz outra data, e o ZIP novo ainda não veio
+    servidor.pages["/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/"] = (
+        servidor.pages[
+            "/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/"
+        ].replace("2026-12-07 09:22", "2027-03-05 08:10")
+    )
+    novo = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert [n["id"] for n in novo.novas if n["group"] == "benef-regiao"] == [
+        "benef-regiao_2027-03-05"
+    ]
+    assert novo.known == em_dia.known  # um ZIP na listagem, como antes
+
+
+def test_regiao_com_o_nome_antigo_no_bruto_aparece_como_nova_ate_renomear(
+    servidor: FakeAns, cliente, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    (out / "benef-regiao").mkdir(parents=True)
+    (out / "benef-regiao" / "benef-regiao@20261207.zip").write_bytes(b"x")
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert [n["id"] for n in relatorio.novas if n["group"] == "benef-regiao"] == [
+        "benef-regiao_2026-12-07"
+    ]
+
+
+def test_regiao_sem_data_na_listagem_e_erro_no_discover(
+    servidor: FakeAns, cliente
+) -> None:
+    pasta = "/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/"
+    servidor.pages[pasta] = servidor.pages[pasta].replace("2026-12-07 09:22", "")
+    with pytest.raises(discover.DescobertaError, match="data legível"):
+        descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+
+
 def test_discover_com_listagem_fora_do_ar_levanta(servidor: FakeAns, cliente) -> None:
     servidor.manutencao.add("/FTP/PDA/")
     with pytest.raises(discover.DescobertaError):

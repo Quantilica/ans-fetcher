@@ -386,20 +386,23 @@ def listar_fixo(client: Any, grupo: str, base: str = BASE_PDA) -> Achados:
     nome_esperado = ARQUIVO_FIXO[grupo]
     achados = Achados()
     achou = False
+    modificado = ""
     for item in _listar_raiz(client, raiz):
         caminho = f"{PASTAS[grupo]}/{item.nome}"
         if item.nome == nome_esperado:
             achou = True
+            modificado = item.modificado
         elif item.diretorio:
             achados.pastas_novas.append(caminho)
         elif not DOCUMENTACAO.match(item.nome):
             achados.nao_reconhecidos.append(caminho)
     if achou:
-        achados.entradas.append(
-            entrada_benef_regiao(base)
-            if grupo == GRUPO_REGIAO
-            else entrada_cadop(grupo, base)
-        )
+        if grupo == GRUPO_REGIAO:
+            entrada = entrada_benef_regiao(modificado, base)
+            achados.modificados[entrada.id] = modificado
+        else:
+            entrada = entrada_cadop(grupo, base)
+        achados.entradas.append(entrada)
     _avisar(achados)
     return achados
 

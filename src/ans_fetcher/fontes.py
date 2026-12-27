@@ -9,10 +9,12 @@ vem da listagem (``discover.py``).
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from ._catalog_base import DatasetEntry, make_entry
 from .continuidade import Lacuna, Serie, SerieAnual, SerieMensal, SerieTrimestral
+from .listagem import DescobertaError
 
 __all__ = [
     "BASE_PDA",
@@ -22,6 +24,7 @@ __all__ = [
     "PASTAS_DO_PDA",
     "SERIES",
     "UFS_DO_ICB",
+    "data_da_listagem",
     "entrada_benef_regiao",
     "entrada_cadop",
 ]
@@ -179,11 +182,50 @@ def entrada_cadop(grupo: str, base: str = BASE_PDA) -> DatasetEntry:
     )
 
 
-def entrada_benef_regiao(base: str = BASE_PDA) -> DatasetEntry:
-    """A entrada do ZIP de beneficiários por região geográfica."""
+_DATA_DA_LISTAGEM = re.compile(
+    r"^(?P<ano>\d{4})-(?P<mes>\d{2})-(?P<dia>\d{2})(?:\s+\d{2}:\d{2})?$"
+)
+
+
+def data_da_listagem(modificado: str) -> dt.date:
+    """O dia que a listagem do servidor mostra para o arquivo (``AAAA-MM-DD HH:MM``).
+
+    É o dia **da listagem**, na hora local do servidor, e só ele: o nome do ZIP
+    regional não usa o ``Last-Modified`` do ``HEAD`` (UTC), para que o mesmo ZIP no
+    servidor dê sempre o mesmo nome. A hora é descartada.
+
+    Raises:
+        DescobertaError: A listagem não traz uma data legível (campo vazio, outro
+            formato ou dia que não existe). O nome nunca é chutado.
+    """
+    achado = _DATA_DA_LISTAGEM.match(modificado.strip())
+    try:
+        if achado is None:
+            raise ValueError(modificado)
+        return dt.date(int(achado["ano"]), int(achado["mes"]), int(achado["dia"]))
+    except ValueError:
+        raise DescobertaError(
+            f"a listagem de {PASTAS[GRUPO_REGIAO]}/ não traz uma data legível para "
+            f"{ARQUIVO_FIXO[GRUPO_REGIAO]} (veio {modificado!r}, esperado "
+            "AAAA-MM-DD HH:MM): sem ela o ZIP não tem nome estável"
+        ) from None
+
+
+def entrada_benef_regiao(modificado: str, base: str = BASE_PDA) -> DatasetEntry:
+    """A entrada do ZIP de beneficiários por região geográfica.
+
+    O nome lógico traz a data do ZIP na listagem (``benef-regiao_2026-12-07``): cada
+    ZIP regravado pela ANS é um arquivo bruto novo, e o anterior fica guardado (o ZIP
+    só traz os quatro trimestres mais recentes). ``modificado`` é o campo de data da
+    listagem; sem data legível, :func:`data_da_listagem` levanta ``DescobertaError``.
+    O ``year``, o ``month`` e o ``day`` da entrada são o dia do ZIP, não o período dos
+    dados.
+    """
+    dia = data_da_listagem(modificado)
     return make_entry(
         GRUPO_REGIAO,
         name="Beneficiários por região geográfica",
         url=f"{base}{PASTAS[GRUPO_REGIAO]}/{ARQUIVO_FIXO[GRUPO_REGIAO]}",
         ext="zip",
+        periodo={"year": dia.year, "month": dia.month, "day": dia.day},
     )
