@@ -42,6 +42,18 @@ trimestre da partição, ou o arquivo falha (uma grafia de data com dia e mês t
 daria uma data válida e errada). O CEP da Cadop tem 8 dígitos; um CEP com menos de 7 é
 truncado e vira nulo.
 
+**Série contínua.** Os datasets de um arquivo por período (o ICB por mês, as
+demonstrações contábeis por trimestre, o NIP e o ressarcimento por ano, o ZIP regional
+por trimestre) não podem ter um período inteiro faltando entre o primeiro e o último do
+bruto: o mês incompleto o conversor recusa, mas o mês **sem nenhum arquivo** não deixa
+nada para recusar, e o lake sairia com o buraco, em silêncio. A conferência olha a série
+inteira visível no bruto (não só o que mudou) e o buraco vira erro do dataset, com a
+lista dos períodos ("meses inteiros ausentes do bruto: 2025-09 a 2026-01"). Um período
+que a ANS nunca publicou é aceito só se declarado, com o motivo, em
+``ans_fetcher.fontes.LACUNAS_DECLARADAS``. As pontas (períodos depois do último ou antes
+do primeiro) o bruto sozinho não prova; o conversor as confere com o lake que já existe
+sob ``lake_dir``: um período já publicado e sumido do bruto também é erro.
+
 A idempotência do ``LakeWriter`` é por arquivo de origem (``sha256``): o ZIP regerado
 com o mesmo conteúdo não reconverte. O que a ANS regera todo dia sem mudar o dado (a
 Cadop) só produz um arquivo bruto novo, e um Parquet novo, se os bytes mudarem.
@@ -88,7 +100,8 @@ except ImportError as exc:
     ) from exc
 
 from ans_fetcher import __version__
-from ans_fetcher.fontes import UFS_DO_ICB
+from ans_fetcher.continuidade import faixas, verificar
+from ans_fetcher.fontes import LACUNAS_DECLARADAS, SERIES, UFS_DO_ICB
 
 __all__ = [
     "DATASETS",
@@ -442,6 +455,124 @@ def _conferir_trimestres(raiz: Path, lake_dir: Path, resultado: ConvertResult) -
             )
 
 
+def _periodos_do_bruto(raiz: Path, dataset: str) -> set[int] | None:
+    """Os períodos que o bruto de ``dataset`` traz, pelos nomes; ``None`` sem série.
+
+    Lê só os nomes (a versão não importa: o período é o mesmo em qualquer carimbo). O
+    nome que não segue a convenção fica de fora: quem o acusa é a conversão.
+    """
+    serie = SERIES.get(dataset)
+    if serie is None:
+        return None
+    if dataset == REGIAO:
+        competencias, _ = _membros_regiao(raiz)
+        return {
+            serie.indice(int(c[:4]), (int(c[5:]) - 1) // 3 + 1) for c in competencias
+        }
+    padrao = {ICB: _ICB, CONTABEIS: _TRIMESTRE}.get(dataset, _ANO)
+    periodos: set[int] = set()
+    for path in _arquivos(raiz / dataset):
+        achado = padrao.match(file_key(path))
+        if achado is None:
+            continue
+        sub = achado.groupdict().get("mes") or achado.groupdict().get("tri") or "0"
+        periodos.add(serie.indice(int(achado["ano"]), int(sub)))
+    return periodos
+
+
+#: Como a partição de cada dataset de série aparece no lake: o nível ``ano=`` e, abaixo
+#: dele, a pasta do mês ou do trimestre (nenhuma, no dataset anual).
+_PASTA_DO_PERIODO = {
+    ICB: re.compile(r"^mes=(?P<sub>\d{2})$"),
+    CONTABEIS: re.compile(r"^trimestre=T(?P<sub>[1-4])$"),
+}
+
+
+def _periodos_do_lake(dataset_dir: Path, dataset: str) -> set[int]:
+    """Os períodos que o lake já tem em ``dataset_dir`` (pasta com ao menos um Parquet).
+
+    Só os datasets cujo bruto guarda a série inteira (não o ``benef-regiao``, cujo ZIP
+    só traz os trimestres recentes).
+    """
+    serie = SERIES[dataset]
+    abaixo = _PASTA_DO_PERIODO.get(dataset)
+    periodos: set[int] = set()
+    if not dataset_dir.is_dir():
+        return periodos
+    for pasta_ano in dataset_dir.glob("ano=*"):
+        ano = pasta_ano.name.removeprefix("ano=")
+        if not ano.isdigit() or not pasta_ano.is_dir():
+            continue
+        if abaixo is None:
+            if any(pasta_ano.glob("*.parquet")):
+                periodos.add(serie.indice(int(ano)))
+            continue
+        for sub in pasta_ano.iterdir():
+            achado = abaixo.match(sub.name)
+            if achado and sub.is_dir() and any(sub.glob("*.parquet")):
+                periodos.add(serie.indice(int(ano), int(achado["sub"])))
+    return periodos
+
+
+def _conferir_continuidade(
+    lake_dir: Path,
+    dataset: str,
+    presentes: set[int],
+    resultado: ConvertResult,
+) -> None:
+    """Erro do dataset se falta um período inteiro no meio da série do bruto, ou se o
+    lake já publicado tem um período que o bruto não traz mais.
+
+    A série é toda a que o bruto mostra, não só os arquivos novos: a conversão
+    incremental pula o que não mudou, mas esta conferência não.
+    """
+    serie = SERIES[dataset]
+    lacunas = LACUNAS_DECLARADAS.get(dataset, ())
+    try:
+        achado = verificar(presentes, serie, lacunas)
+    except ValueError as exc:
+        resultado.errors.append(f"{dataset}: lacunas declaradas inválidas: {exc}")
+        return
+    for lacuna in achado.obsoletas:
+        intervalo = f"{lacuna.inicio} a {lacuna.fim}" if lacuna.fim else lacuna.inicio
+        resultado.warnings.append(
+            f"{dataset}: a lacuna declarada {intervalo} ({lacuna.motivo}) tem período "
+            "que existe no bruto; revise LACUNAS_DECLARADAS"
+        )
+    if achado.primeiro is None or achado.ultimo is None:
+        return
+    de_a = f"{serie.rotulo(achado.primeiro)} a {serie.rotulo(achado.ultimo)}"
+    if achado.ausentes:
+        resultado.errors.append(
+            f"{dataset}: {serie.plural} inteiros ausentes do bruto: "
+            f"{faixas(achado.ausentes, serie)} (o bruto vai de {de_a}); o dataset não "
+            "deve ser publicado com lacuna: confira se a coleta trouxe todos os "
+            "arquivos do período e se eles chegaram a esta pasta (ou, se a ANS nunca "
+            "os publicou, declare a lacuna em LACUNAS_DECLARADAS, com o motivo)"
+        )
+    if dataset == REGIAO:
+        return
+    aceitas = {
+        i
+        for lacuna in lacunas
+        for i in range(
+            serie.ler(lacuna.inicio), serie.ler(lacuna.fim or lacuna.inicio) + 1
+        )
+    }
+    sumidos = (
+        _periodos_do_lake(lake_dir / SOURCE_ID / dataset, dataset)
+        - presentes
+        - set(achado.ausentes)
+        - aceitas
+    )
+    if sumidos:
+        resultado.errors.append(
+            f"{dataset}: {serie.plural} que o lake já tem e o bruto não traz mais: "
+            f"{faixas(sumidos, serie)} (o bruto vai de {de_a}); o bruto está "
+            "incompleto, e não se publica por cima do que já estava no lake"
+        )
+
+
 class AnsLakeConverter(SpecLakeConverter):
     """Conversor por especificação: um arquivo por vez, o ZIP regional por membro."""
 
@@ -469,6 +600,10 @@ class AnsLakeConverter(SpecLakeConverter):
         resultado.errors.extend(
             f"dataset desconhecido: {d}" for d in pedidos if d not in SPECS
         )
+        for dataset in pedidos:
+            presentes = _periodos_do_bruto(Path(input_dir), dataset)
+            if presentes:
+                _conferir_continuidade(Path(lake_dir), dataset, presentes, resultado)
         if ICB in pedidos:
             self._converter_icb(
                 Path(input_dir), Path(lake_dir), resultado, force, if_converter_older

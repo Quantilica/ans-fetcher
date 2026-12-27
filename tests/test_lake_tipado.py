@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,9 @@ pytest.importorskip("quantilica.analytics.lake")
 from quantilica.analytics.lake import check_dataset  # noqa: E402
 from quantilica.core import identifiers  # noqa: E402
 
+from ans_fetcher import fontes  # noqa: E402
 from ans_fetcher.catalog import GROUPS  # noqa: E402
+from ans_fetcher.continuidade import Lacuna  # noqa: E402
 from ans_fetcher.lake import SOURCE_ID, SPECS, contrato, converter  # noqa: E402
 
 DC = {
@@ -36,6 +39,30 @@ DC = {
     (2022, 1): ("dc/1T2022.csv", "1T2022.csv"),
     (2026, 3): ("dc/3T2026.csv", "3T2026.csv"),
 }
+
+
+#: As fixtures são esparsas de propósito (uma competência de cada era, não as 66): os
+#: buracos entre elas são declarados aqui, como a fonte declararia uma lacuna real. A
+#: checagem de série contínua tem a suíte própria em ``test_lake_continuidade.py``.
+_MOTIVO = "fixture esparsa: só uma amostra de cada era"
+_LACUNAS_DAS_FIXTURES = {
+    "icb-beneficiarios": (Lacuna("2021-06", _MOTIVO, fim="2026-09"),),
+    "demonstracoes-contabeis": (
+        Lacuna("2001-T2", _MOTIVO, fim="2006-T4"),
+        Lacuna("2007-T2", _MOTIVO, fim="2017-T2"),
+        Lacuna("2017-T4", _MOTIVO, fim="2021-T4"),
+        Lacuna("2022-T2", _MOTIVO, fim="2026-T2"),
+    ),
+    "nip": (Lacuna("2012", _MOTIVO, fim="2025"),),
+}
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _lacunas_das_fixtures() -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as mp:
+        for dataset, lacunas in _LACUNAS_DAS_FIXTURES.items():
+            mp.setitem(fontes.LACUNAS_DECLARADAS, dataset, lacunas)
+        yield
 
 
 def _grava(raiz: Path, dataset: str, nome: str, conteudo: bytes) -> None:
@@ -714,9 +741,14 @@ def test_regiao_inventario_marca_superado_so_o_zip_sem_trimestre_proprio(
 
 
 def test_data_referencia_fora_do_primeiro_dia_do_trimestre_falha(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Uma grafia com dia e mês trocados dá data válida e errada: o arquivo falha."""
+    monkeypatch.setitem(
+        fontes.LACUNAS_DECLARADAS,
+        "demonstracoes-contabeis",
+        (Lacuna("2007-T2", _MOTIVO, fim="2026-T2"),),
+    )
     raiz = tmp_path / "raw"
     csv = ler("dc/1T2007.csv").replace(b"01/01/2007", b"04/01/2007")  # 4 de janeiro
     _grava(
