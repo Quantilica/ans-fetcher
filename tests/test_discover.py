@@ -17,6 +17,7 @@ from conftest import FakeAns, publicar_tudo
 
 from ans_fetcher import catalog, discover, fontes, listagem
 from ans_fetcher.catalog import list_datasets
+from ans_fetcher.continuidade import Lacuna
 from ans_fetcher.discover import (
     ano_esperado,
     competencia_icb_esperada,
@@ -670,3 +671,55 @@ def test_nenhum_ano_final_literal_no_catalogo(modulo) -> None:
         for linha, ano in _anos_finais_literais(ast.parse(arquivo.read_text("utf-8")))
     }
     assert problemas == {}, f"ano final literal em {arquivo.name}: {problemas}"
+
+
+# --- lacuna: período inteiro ausente da listagem --------------------------------------
+
+
+def _sem_a_linha(corpo: str, href: str) -> str:
+    """A página do índice sem a linha que aponta para ``href``."""
+    linhas = [
+        ln for ln in corpo.splitlines(keepends=True) if f'href="{href}"' not in ln
+    ]
+    assert len(linhas) < len(corpo.splitlines())
+    return "".join(linhas)
+
+
+def test_mes_do_icb_que_a_listagem_nao_traz_e_lacuna(
+    servidor: FakeAns, cliente
+) -> None:
+    caminho = f"/FTP/PDA/{PASTA_ICB}/"
+    servidor.pages[caminho] = _sem_a_linha(servidor.pages[caminho], "202203/")
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert relatorio.lacunas == [
+        {"group": "icb-beneficiarios", "ausentes": ["2022-03"], "faixas": "2022-03"}
+    ]
+    assert relatorio.has_changes
+
+
+def test_lacuna_declarada_na_fonte_nao_e_acusada(
+    servidor: FakeAns, cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caminho = f"/FTP/PDA/{PASTA_ICB}/"
+    servidor.pages[caminho] = _sem_a_linha(servidor.pages[caminho], "202203/")
+    monkeypatch.setitem(
+        fontes.LACUNAS_DECLARADAS,
+        "icb-beneficiarios",
+        (Lacuna("2022-03", "a ANS nunca publicou esta competência"),),
+    )
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert relatorio.lacunas == []
+
+
+def test_ano_do_nip_ausente_no_meio_da_serie_e_lacuna(
+    servidor: FakeAns, cliente
+) -> None:
+    caminho = "/FTP/PDA/demandas_dos_consumidores_nip/"
+    corpo = servidor.pages[caminho]
+    servidor.pages[caminho] = _sem_a_linha(
+        corpo, "pda-013-demandas_dos_consumidores_nip-2019.csv"
+    )
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    assert relatorio.lacunas == [
+        {"group": "nip", "ausentes": ["2019"], "faixas": "2019"}
+    ]
