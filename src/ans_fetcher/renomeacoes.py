@@ -1,16 +1,16 @@
 """Regra de renomeação do bruto da ANS (ponto de entrada ``quantilica.renomeacoes``).
 
 O ZIP de beneficiários por região (``benef-regiao``) deixa de ser um nome lógico só
-(``benef-regiao@<carimbo>.zip``, regravado pela ANS no mesmo lugar) e passa a levar a
-data do ZIP na listagem do servidor, para que cada ZIP recebido fique guardado:
-``benef-regiao_AAAA-MM-DD@<carimbo>.zip``.
+(``benef-regiao@<carimbo>.zip``, regravado pela ANS no mesmo lugar) e passa a levar o
+dia e a hora do ZIP na listagem do servidor, para que cada ZIP recebido fique guardado:
+``benef-regiao_AAAA-MM-DD_HHMM@<carimbo>.zip``.
 
-O nome antigo só traz o carimbo de coleta (a data do ``Last-Modified``, em UTC), e a
-data do nome novo é a da listagem (hora local do servidor): as duas coincidem, mas a
-regra não as presume. Ela só conhece o ZIP que já estava guardado quando o nome mudou,
-com a data que a listagem mostrava (``DATA_DA_LISTAGEM``); um carimbo que a tabela não
-traz é erro (``ValueError``), nunca uma data deduzida, porque um nome diferente do que o
-``sync`` daria faria o ZIP ser baixado de novo sob o nome certo.
+O nome antigo só traz o carimbo de coleta (o dia do ``Last-Modified``, em UTC), e o
+dia e a hora do nome novo são os da listagem (hora local do servidor): a hora não se
+deduz do carimbo. A regra só conhece o ZIP que já estava guardado quando o nome mudou,
+com o dia e a hora que a listagem mostrava (``DATA_DA_LISTAGEM``); um carimbo que a
+tabela não traz é erro (``ValueError``), nunca um nome deduzido, porque um nome
+diferente do que o ``sync`` daria faria o ZIP ser baixado de novo sob o nome certo.
 
 A regra é idempotente: o que já tem o nome novo não muda. Só devolve o caminho novo; o
 ``dataset_id`` é a pasta (``benef-regiao``), que não muda.
@@ -24,9 +24,10 @@ from .fontes import GRUPO_REGIAO
 
 __all__ = ["DATA_DA_LISTAGEM", "renomear"]
 
-#: Carimbo do ZIP já guardado -> data que a listagem do servidor mostrava para ele.
-#: O ZIP de ``2026-12-07 09:22`` (listagem de 26/12/2026) foi coletado em 07/12/2026.
-DATA_DA_LISTAGEM = {"20261207": "2026-12-07"}
+#: Carimbo do ZIP já guardado -> dia e hora (``AAAA-MM-DD_HHMM``) que a listagem do
+#: servidor mostrava para ele. O ZIP de ``2026-12-07 09:22`` (listagem de 26/12/2026)
+#: foi coletado em 07/12/2026.
+DATA_DA_LISTAGEM = {"20261207": "2026-12-07_0922"}
 
 SOURCE_ID = "ans"
 
@@ -57,7 +58,8 @@ def renomear(caminho: str) -> str | None:
     if data is None:
         raise ValueError(
             f"ZIP regional com o nome antigo sem data conhecida: {caminho!r}; "
-            "acrescente o carimbo a DATA_DA_LISTAGEM com a data da listagem do servidor"
+            "acrescente o carimbo a DATA_DA_LISTAGEM com o dia e a hora da listagem do "
+            "servidor"
         )
     return (
         f"{SOURCE_ID}/{GRUPO_REGIAO}/{GRUPO_REGIAO}_{data}"

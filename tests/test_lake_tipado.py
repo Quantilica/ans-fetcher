@@ -120,7 +120,7 @@ def _montar_bruto(raiz: Path) -> Path:
             "tb_br_2603.csv": ler("regiao/tb_br_2603.csv"),
         }
     )
-    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07@20261207.zip", regiao)
+    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07_0922@20261207.zip", regiao)
     return raiz
 
 
@@ -584,7 +584,7 @@ def test_zip_ilegivel_da_regiao_e_erro_do_arquivo(tmp_path: Path) -> None:
     _grava(
         raiz,
         "benef-regiao",
-        "benef-regiao_2026-12-07@20261207.zip",
+        "benef-regiao_2026-12-07_0922@20261207.zip",
         b"isto nao e um zip",
     )
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=["benef-regiao"])
@@ -600,14 +600,12 @@ def test_membro_desconhecido_do_zip_regional_e_erro_do_dataset(tmp_path: Path) -
             "tb_br_202612.csv": ler("regiao/tb_br_2512.csv"),
         }
     )
-    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07@20261207.zip", zip_)
+    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07_0922@20261207.zip", zip_)
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=["benef-regiao"])
     assert resultado.converted == 1 and resultado.warnings == []
     (erro,) = resultado.errors
-    assert (
-        "benef-regiao_2026-12-07@20261207.zip: membro tb_br_202612.csv não segue o nome"
-        in erro
-    )
+    nome = "benef-regiao_2026-12-07_0922@20261207.zip"
+    assert f"{nome}: membro tb_br_202612.csv não segue o nome" in erro
 
 
 def test_so_a_versao_vigente_converte_e_o_inventario_diz_o_resto(
@@ -670,9 +668,9 @@ def test_arrow_do_contrato_bate_com_o_parquet(lake: Path) -> None:
 # --- benef-regiao: o ZIP novo não traz mais os trimestres antigos ---------------------
 
 # Um nome lógico por data da listagem do servidor (``benef-regiao_AAAA-MM-DD``).
-ZIP_OUT = "benef-regiao_2026-10-01@20261001.zip"
-ZIP_NOV = "benef-regiao_2026-11-01@20261101.zip"
-ZIP_DEZ = "benef-regiao_2026-12-01@20261201.zip"
+ZIP_OUT = "benef-regiao_2026-10-01_0900@20261001.zip"
+ZIP_NOV = "benef-regiao_2026-11-01_0900@20261101.zip"
+ZIP_DEZ = "benef-regiao_2026-12-01_0900@20261201.zip"
 
 
 def _zip_regiao(*trimestres: str) -> bytes:

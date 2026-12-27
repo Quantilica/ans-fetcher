@@ -9,7 +9,7 @@ from ans_fetcher.fontes import entrada_benef_regiao
 from ans_fetcher.renomeacoes import DATA_DA_LISTAGEM, renomear
 
 ANTIGO = "ans/benef-regiao/benef-regiao@20261207.zip"
-NOVO = "ans/benef-regiao/benef-regiao_2026-12-07@20261207.zip"
+NOVO = "ans/benef-regiao/benef-regiao_2026-12-07_0922@20261207.zip"
 
 
 def test_zip_guardado_ganha_a_data_da_listagem() -> None:
@@ -41,8 +41,9 @@ def test_data_desconhecida_e_erro_nao_chute(caminho: str) -> None:
 
 
 def test_o_nome_novo_e_o_que_o_sync_da_para_o_mesmo_zip() -> None:
-    """A data da tabela é a da listagem real, e o id da entrada é o nome sem carimbo."""
-    entrada = entrada_benef_regiao(f"{DATA_DA_LISTAGEM['20261207']} 09:22  ")
+    """O dia e a hora da tabela são os da listagem real; o id é o nome sem carimbo."""
+    dia, hora = DATA_DA_LISTAGEM["20261207"].split("_")
+    entrada = entrada_benef_regiao(f"{dia} {hora[:2]}:{hora[2:]}  ")
     assert NOVO.split("/")[-1].split("@")[0] == entrada.id
 
 

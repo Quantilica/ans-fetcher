@@ -48,10 +48,12 @@ from .fontes import (
     PASTAS,
     PASTAS_DO_PDA,
     SERIES,
+    ListagemSemDataError,
     entrada_benef_regiao,
     entrada_cadop,
 )
 from .listagem import DescobertaError, ItemListagem, listar
+from .regiao import avisos_do_bruto
 
 __all__ = [
     "Achados",
@@ -525,7 +527,11 @@ class DiscoverReport:
             mais de 45 dias, a cadência mensal observada.
         avisos: O que impediu a conferência de continuidade de rodar por inteiro (a
             ``LACUNAS_DECLARADAS`` de um grupo inválida; entrada da listagem sem o mês
-            ou o trimestre do período); a conferência segue sem esse trecho.
+            ou o trimestre do período); a conferência segue sem esse trecho. Também o
+            que pede a atenção de quem opera no ``benef-regiao``: a listagem sem dia e
+            hora legíveis para o ZIP (o grupo fica de fora do relatório), o ZIP
+            guardado com o nome antigo (sem data) ou fora do padrão, e o ZIP cuja
+            janela anda para trás em relação à de um ZIP de data anterior.
     """
 
     known: int = 0
@@ -577,6 +583,20 @@ def _bruto_local(output: Path, grupo: str) -> set[str] | None:
         and not p.name.endswith((".manifest.json", ".tmp"))
     }
     return ids or None
+
+
+def _zips_do_bruto(output: Path) -> list[Path]:
+    """Os ZIPs regionais guardados no bruto local (sem manifestos, restos e ocultos)."""
+    pasta = output / GRUPO_REGIAO
+    if not pasta.is_dir():
+        return []
+    return sorted(
+        p
+        for p in pasta.iterdir()
+        if p.is_file()
+        and not p.name.startswith(".")
+        and not p.name.endswith((".manifest.json", ".tmp"))
+    )
 
 
 def _icb_incompletas(entradas: list[DatasetEntry]) -> list[dict[str, Any]]:
@@ -761,7 +781,13 @@ def discover(
     _conferir_raiz(client, _base(base), relatorio)
     por_grupo: dict[str, Achados] = {}
     for grupo in grupos:
-        achados = descobrir(client, grupo, base, exigir_entradas=False)
+        try:
+            achados = descobrir(client, grupo, base, exigir_entradas=False)
+        except ListagemSemDataError as exc:
+            # o ZIP regional sem dia e hora legíveis na listagem: o grupo fica de fora
+            # do relatório, o resto segue
+            relatorio.avisos.append(f"{grupo}: {exc}")
+            continue
         por_grupo[grupo] = achados
         relatorio.known += len(achados.entradas)
         relatorio.nao_reconhecidos.extend(achados.nao_reconhecidos)
@@ -779,6 +805,8 @@ def discover(
                 for e in achados.entradas
                 if e.id not in local
             )
+            if grupo == GRUPO_REGIAO:
+                relatorio.avisos.extend(avisos_do_bruto(_zips_do_bruto(Path(output))))
     relatorio.incompletas.extend(
         _icb_incompletas(por_grupo.get(GRUPO_ICB, Achados()).entradas)
     )

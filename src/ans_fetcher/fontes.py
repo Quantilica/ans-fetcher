@@ -24,6 +24,7 @@ __all__ = [
     "PASTAS_DO_PDA",
     "SERIES",
     "UFS_DO_ICB",
+    "ListagemSemDataError",
     "data_da_listagem",
     "entrada_benef_regiao",
     "entrada_cadop",
@@ -182,50 +183,69 @@ def entrada_cadop(grupo: str, base: str = BASE_PDA) -> DatasetEntry:
     )
 
 
+class ListagemSemDataError(DescobertaError):
+    """A listagem não traz dia e hora legíveis para o ZIP regional."""
+
+
 _DATA_DA_LISTAGEM = re.compile(
-    r"^(?P<ano>\d{4})-(?P<mes>\d{2})-(?P<dia>\d{2})(?:\s+\d{2}:\d{2})?$"
+    r"^(?P<ano>\d{4})-(?P<mes>\d{2})-(?P<dia>\d{2})\s+(?P<hora>\d{2}):(?P<min>\d{2})$"
 )
 
 
-def data_da_listagem(modificado: str) -> dt.date:
-    """O dia que a listagem do servidor mostra para o arquivo (``AAAA-MM-DD HH:MM``).
+def data_da_listagem(modificado: str) -> dt.datetime:
+    """O dia e a hora que a listagem do servidor mostra para o arquivo.
 
-    É o dia **da listagem**, na hora local do servidor, e só ele: o nome do ZIP
-    regional não usa o ``Last-Modified`` do ``HEAD`` (UTC), para que o mesmo ZIP no
-    servidor dê sempre o mesmo nome. A hora é descartada.
+    O formato é o do índice Apache, ``AAAA-MM-DD HH:MM``, na hora local do servidor.
+    É a **única** fonte do nome do ZIP regional: o ``Last-Modified`` do ``HEAD`` (UTC)
+    não entra, para que o mesmo ZIP no servidor dê sempre o mesmo nome. O resultado não
+    tem fuso (é a hora local do servidor, tomada como está).
 
     Raises:
-        DescobertaError: A listagem não traz uma data legível (campo vazio, outro
-            formato ou dia que não existe). O nome nunca é chutado.
+        ListagemSemDataError: A listagem não traz dia e hora legíveis (campo vazio, só a
+            data, outro formato ou dia ou hora que não existem). O nome nunca é
+            chutado.
     """
     achado = _DATA_DA_LISTAGEM.match(modificado.strip())
     try:
         if achado is None:
             raise ValueError(modificado)
-        return dt.date(int(achado["ano"]), int(achado["mes"]), int(achado["dia"]))
+        return dt.datetime(
+            int(achado["ano"]),
+            int(achado["mes"]),
+            int(achado["dia"]),
+            int(achado["hora"]),
+            int(achado["min"]),
+        )
     except ValueError:
-        raise DescobertaError(
-            f"a listagem de {PASTAS[GRUPO_REGIAO]}/ não traz uma data legível para "
+        raise ListagemSemDataError(
+            f"a listagem de {PASTAS[GRUPO_REGIAO]}/ não traz dia e hora legíveis para "
             f"{ARQUIVO_FIXO[GRUPO_REGIAO]} (veio {modificado!r}, esperado "
-            "AAAA-MM-DD HH:MM): sem ela o ZIP não tem nome estável"
+            "AAAA-MM-DD HH:MM): sem eles o ZIP não tem nome estável"
         ) from None
 
 
 def entrada_benef_regiao(modificado: str, base: str = BASE_PDA) -> DatasetEntry:
     """A entrada do ZIP de beneficiários por região geográfica.
 
-    O nome lógico traz a data do ZIP na listagem (``benef-regiao_2026-12-07``): cada
-    ZIP regravado pela ANS é um arquivo bruto novo, e o anterior fica guardado (o ZIP
-    só traz os quatro trimestres mais recentes). ``modificado`` é o campo de data da
-    listagem; sem data legível, :func:`data_da_listagem` levanta ``DescobertaError``.
-    O ``year``, o ``month`` e o ``day`` da entrada são o dia do ZIP, não o período dos
-    dados.
+    O nome lógico traz o dia e a hora do ZIP na listagem
+    (``benef-regiao_2026-12-07_0922``): cada ZIP regravado pela ANS é um arquivo bruto
+    novo, e o anterior fica guardado (o ZIP só traz os quatro trimestres mais recentes).
+    ``modificado`` é o campo de data da listagem; sem dia e hora legíveis,
+    :func:`data_da_listagem` levanta ``ListagemSemDataError``.
+
+    O dia é o token de partição (``2026-12-07``, o mesmo de ``format_partition_token``
+    para ano, mês e dia) e a hora e o minuto (``0922``) são o ``slug``, o campo que a
+    norma de identificadores reserva para o que distingue arquivos do mesmo período
+    (``^[a-z0-9]+(-[a-z0-9]+)*$``). Com a largura fixa, a ordem dos nomes é a ordem
+    cronológica. O ``year``, o ``month`` e o ``day`` da entrada são o dia do ZIP, não o
+    período dos dados.
     """
-    dia = data_da_listagem(modificado)
+    momento = data_da_listagem(modificado)
     return make_entry(
         GRUPO_REGIAO,
         name="Beneficiários por região geográfica",
         url=f"{base}{PASTAS[GRUPO_REGIAO]}/{ARQUIVO_FIXO[GRUPO_REGIAO]}",
         ext="zip",
-        periodo={"year": dia.year, "month": dia.month, "day": dia.day},
+        slug=f"{momento:%H%M}",
+        periodo={"year": momento.year, "month": momento.month, "day": momento.day},
     )
