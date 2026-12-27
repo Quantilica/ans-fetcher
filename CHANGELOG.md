@@ -5,7 +5,7 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [0.2.0] - 2026-12-27
 
 ### Adicionado
 - Conferência de série contínua no conversor do lake: o período inteiro ausente do bruto (um mês do `icb-beneficiarios`, um trimestre das `demonstracoes-contabeis` ou do `benef-regiao`, um ano do `nip` ou do `hc-ressarcimento`) entre o primeiro e o último presentes é erro do dataset, com a lista dos períodos ("meses inteiros ausentes do bruto: 2025-09 a 2026-01"), no mesmo caminho do mês incompleto: o conversor devolve o erro e a tarefa falha, em vez de sair com um buraco silencioso. A conferência olha a série inteira que o bruto mostra, também na conversão incremental. Pelo lake já publicado, o conversor acusa ainda o período que ele tem e o bruto deixou de trazer (a ponta que a continuidade sozinha não pega), inclusive quando o bruto do dataset some por inteiro. Lacuna que a ANS nunca publicou só é aceita se declarada com o motivo em `LACUNAS_DECLARADAS` (`ans_fetcher.fontes`); declaração que aponta para período que existe vira aviso.
