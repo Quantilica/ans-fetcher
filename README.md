@@ -54,7 +54,7 @@ quantilica ans sync nip operadoras-ativas -o /data/ans
 quantilica ans sync cadop -o /data/ans
 
 # Alarme de mudança: período novo, pasta nova, nome diferente, mês incompleto,
-# atraso da ANS e arquivo do ano corrente parado
+# período inteiro ausente da listagem, atraso da ANS e arquivo do ano corrente parado
 quantilica ans discover -o /data/ans
 quantilica ans discover --json --fail-on-change
 
@@ -94,7 +94,7 @@ A Cadop traz o nome, o telefone, o fax e o e-mail do representante legal das ope
 
 ## Estrutura do pacote
 
-O pacote nasce com o kit do fetcher: a casca da CLI (`cli.py`), o `convert` do plugin e os testes de molde (`tests/test_kit.py`) vêm de `quantilica-core` (`quantilica.core.standalone`, `quantilica.core.lazy_convert` e `quantilica.core.testing`) e não são copiados para o repositório. O que é da fonte fica aqui: `fontes.py` (endereços, padrões de nome e as pastas conhecidas do servidor), `listagem.py` (a leitura do índice Apache), `discover.py` (o catálogo lido da listagem, o relógio de atraso e o relatório do `discover`), `catalog.py` (os grupos), `plugin.py` (`FetcherInfo`, política de frescor, cortesia com o host e o comando `discover`), `storage.py` (nome dos arquivos brutos), `lake.py` (os sete datasets, o conversor e o inventário do bruto) e `contratos/<dataset_id>.columns.toml` (o contrato de colunas tipado de cada dataset, que dá o nome, o tipo e a descrição de cada coluna do Parquet).
+O pacote nasce com o kit do fetcher: a casca da CLI (`cli.py`), o `convert` do plugin e os testes de molde (`tests/test_kit.py`) vêm de `quantilica-core` (`quantilica.core.standalone`, `quantilica.core.lazy_convert` e `quantilica.core.testing`) e não são copiados para o repositório. O que é da fonte fica aqui: `fontes.py` (endereços, padrões de nome, as pastas conhecidas do servidor e as lacunas declaradas da série), `continuidade.py` (a regra de série contínua: o período inteiro que falta entre o primeiro e o último), `listagem.py` (a leitura do índice Apache), `discover.py` (o catálogo lido da listagem, o relógio de atraso e o relatório do `discover`), `catalog.py` (os grupos), `plugin.py` (`FetcherInfo`, política de frescor, cortesia com o host e o comando `discover`), `storage.py` (nome dos arquivos brutos), `lake.py` (os sete datasets, o conversor e o inventário do bruto) e `contratos/<dataset_id>.columns.toml` (o contrato de colunas tipado de cada dataset, que dá o nome, o tipo e a descrição de cada coluna do Parquet).
 
 ## Dados e documentação
 
