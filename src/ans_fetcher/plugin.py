@@ -290,11 +290,15 @@ def _imprimir(relatorio: discover.DiscoverReport) -> None:
             f"INCOMPLETA       icb-beneficiarios {item['competencia']}: "
             f"faltam {item['faltam'] or '-'}, a mais {item['a_mais'] or '-'}"
         )
+    for item in relatorio.lacunas:
+        _out(f"LACUNA          {item['group']}: ausentes da listagem {item['faixas']}")
     for item in relatorio.atrasos:
         _out(
             f"ATRASO           {item['group']}: esperado {item['esperado']}, "
             f"último na listagem {item['ultimo'] or 'nenhum'}"
         )
+    for texto in relatorio.avisos:
+        _out(f"AVISO            {texto}")
     for item in relatorio.novas:
         _out(f"NOVO             {item['group']} {item['id']}")
     for grupo in relatorio.sem_bruto:
@@ -321,7 +325,7 @@ def discover_cmd(
     ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", help="Logs detalhados")] = False,
 ) -> None:
-    """Período novo, pasta nova, nome diferente, mês incompleto e atraso da ANS."""
+    """Período novo, pasta nova, nome diferente, mês incompleto, lacuna e atraso."""
     configure_cli_logging(verbose=verbose)
     client = fetcher.client
     if not isinstance(client, HttpClient):

@@ -30,6 +30,7 @@ from typing import Any
 from quantilica.core.lake import file_key
 
 from ._catalog_base import DatasetEntry, make_entry
+from .continuidade import faixas, verificar
 from .fontes import (
     ARQUIVO_FIXO,
     BASE_PDA,
@@ -40,11 +41,13 @@ from .fontes import (
     GRUPO_REGIAO,
     GRUPO_RESSARCIMENTO,
     GRUPOS_ICB,
+    LACUNAS_DECLARADAS,
     PADRAO_ICB,
     PADRAO_NIP,
     PADRAO_RESSARCIMENTO,
     PASTAS,
     PASTAS_DO_PDA,
+    SERIES,
     entrada_benef_regiao,
     entrada_cadop,
 )
@@ -511,9 +514,15 @@ class DiscoverReport:
             nome ou pôs arquivo novo).
         repetidos: Períodos com mais de um arquivo na pasta.
         incompletas: Competências do ICB com UFs a menos (ou a mais) que as demais.
+        lacunas: Períodos inteiros que a listagem não traz entre o primeiro e o último
+            do grupo (um mês do ICB, um trimestre das demonstrações, um ano do NIP ou
+            do ressarcimento) e que não estão declarados como lacuna da fonte.
         atrasos: Períodos que a ANS já devia ter publicado e a listagem não traz.
         parados: Arquivos do ano corrente (NIP e ressarcimento) que a ANS não regrava há
             mais de 45 dias, a cadência mensal observada.
+        avisos: O que impediu a conferência de continuidade de rodar por inteiro (a
+            ``LACUNAS_DECLARADAS`` de um grupo inválida; entrada da listagem sem o mês
+            ou o trimestre do período); a conferência segue sem esse trecho.
     """
 
     known: int = 0
@@ -524,8 +533,10 @@ class DiscoverReport:
     nao_reconhecidos: list[str] = field(default_factory=list)
     repetidos: list[str] = field(default_factory=list)
     incompletas: list[dict[str, Any]] = field(default_factory=list)
+    lacunas: list[dict[str, Any]] = field(default_factory=list)
     atrasos: list[dict[str, Any]] = field(default_factory=list)
     parados: list[dict[str, Any]] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
 
     @property
     def has_changes(self) -> bool:
@@ -537,8 +548,10 @@ class DiscoverReport:
             or self.nao_reconhecidos
             or self.repetidos
             or self.incompletas
+            or self.lacunas
             or self.atrasos
             or self.parados
+            or bool(self.avisos)
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -582,6 +595,60 @@ def _icb_incompletas(entradas: list[DatasetEntry]) -> list[dict[str, Any]]:
                     "competencia": f"{ano}-{mes:02d}",
                     "faltam": sorted(referencia - ufs),
                     "a_mais": sorted(ufs - referencia),
+                }
+            )
+    return achados
+
+
+def _periodo_da_entrada(grupo: str, e: DatasetEntry) -> int | None:
+    """O número de ordem do período da entrada; ``None`` se o ano ou o mês/trimestre
+    que a série exige faltar (a entrada não entra na conta de continuidade).
+    """
+    serie = SERIES[grupo]
+    if e.year is None:
+        return None
+    if serie.passo == "ano":
+        return serie.indice(e.year)
+    sub = e.month if serie.passo == "mes" else e.quarter
+    if sub is None:
+        return None
+    return serie.indice(e.year, sub)
+
+
+def _lacunas(por_grupo: dict[str, Achados], avisos: list[str]) -> list[dict[str, Any]]:
+    """Períodos inteiros ausentes da listagem, entre o primeiro e o último do grupo.
+
+    O que impede a conta (entrada sem período, ``LACUNAS_DECLARADAS`` inválida) vai
+    para ``avisos``, sem derrubar o ``discover``.
+    """
+    achados: list[dict[str, Any]] = []
+    for grupo, serie in SERIES.items():
+        entradas = por_grupo.get(grupo, Achados()).entradas
+        if grupo == GRUPO_REGIAO or not entradas:
+            continue
+        periodos: set[int] = set()
+        for e in entradas:
+            periodo = _periodo_da_entrada(grupo, e)
+            if periodo is None:
+                avisos.append(
+                    f"{grupo}: a entrada {e.id} não traz o período inteiro (ano e "
+                    "mês ou trimestre); fica fora da conferência de continuidade"
+                )
+            else:
+                periodos.add(periodo)
+        try:
+            faltam = verificar(
+                periodos, serie, LACUNAS_DECLARADAS.get(grupo, ())
+            ).ausentes
+        except ValueError as exc:
+            avisos.append(f"{grupo}: lacunas declaradas inválidas: {exc}")
+            continue
+        if faltam:
+            achados.append(
+                {
+                    "group": grupo,
+                    "ausentes": [serie.rotulo(i) for i in faltam],
+                    "faixas": faixas(faltam, serie),
                 }
             )
     return achados
@@ -712,6 +779,7 @@ def discover(
     relatorio.incompletas.extend(
         _icb_incompletas(por_grupo.get(GRUPO_ICB, Achados()).entradas)
     )
+    relatorio.lacunas.extend(_lacunas(por_grupo, relatorio.avisos))
     relatorio.atrasos.extend(_atrasos(por_grupo, hoje))
     relatorio.parados.extend(_parados(por_grupo, hoje))
     return relatorio

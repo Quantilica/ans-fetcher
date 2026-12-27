@@ -12,12 +12,15 @@ from __future__ import annotations
 import re
 
 from ._catalog_base import DatasetEntry, make_entry
+from .continuidade import Lacuna, Serie, SerieAnual, SerieMensal, SerieTrimestral
 
 __all__ = [
     "BASE_PDA",
     "GRUPOS_ICB",
+    "LACUNAS_DECLARADAS",
     "PASTAS",
     "PASTAS_DO_PDA",
+    "SERIES",
     "UFS_DO_ICB",
     "entrada_benef_regiao",
     "entrada_cadop",
@@ -51,6 +54,27 @@ UFS_DO_ICB = frozenset(
     "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO "
     "XX".split()
 )
+
+#: A série de períodos de cada grupo que tem um arquivo (ou membro) por período; a
+#: Cadop, um retrato único, não tem série. O ``benef-regiao`` traz um CSV por trimestre
+#: dentro do ZIP (``tb_br_AAMM.csv``).
+SERIES: dict[str, Serie] = {
+    GRUPO_ICB: SerieMensal,
+    GRUPO_CONTABEIS: SerieTrimestral,
+    GRUPO_RESSARCIMENTO: SerieAnual,
+    GRUPO_NIP: SerieAnual,
+    GRUPO_REGIAO: SerieTrimestral,
+}
+
+#: Períodos que a ANS **nunca publicou** e que, por isso, não contam como buraco na
+#: checagem de continuidade (``continuidade.py``, ``lake.py`` e ``discover``). Uma
+#: entrada por intervalo, no rótulo da série (``2024-03``, ``2013-T2``, ``2015``), com o
+#: motivo e a data em que se confirmou no servidor. Vale só para o grupo que a declara e
+#: é a única forma de aceitar uma lacuna (não há chave que desligue a checagem). Em
+#: 27/12/2026 nenhuma série tem lacuna: o ICB vai de 2021-05 a 2026-10, as demonstrações
+#: de 2001-T1 a 2026-T3, o NIP de 2011 a 2026 e o ressarcimento de 2018 a 2026, sem
+#: período faltando.
+LACUNAS_DECLARADAS: dict[str, tuple[Lacuna, ...]] = {}
 
 #: Pasta do PDA de cada grupo.
 PASTAS: dict[str, str] = {

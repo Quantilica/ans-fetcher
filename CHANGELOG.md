@@ -5,6 +5,13 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+- Conferência de série contínua no conversor do lake: o período inteiro ausente do bruto (um mês do `icb-beneficiarios`, um trimestre das `demonstracoes-contabeis` ou do `benef-regiao`, um ano do `nip` ou do `hc-ressarcimento`) entre o primeiro e o último presentes é erro do dataset, com a lista dos períodos ("meses inteiros ausentes do bruto: 2025-09 a 2026-01"), no mesmo caminho do mês incompleto: o conversor devolve o erro e a tarefa falha, em vez de sair com um buraco silencioso. A conferência olha a série inteira que o bruto mostra, também na conversão incremental. Pelo lake já publicado, o conversor acusa ainda o período que ele tem e o bruto deixou de trazer (a ponta que a continuidade sozinha não pega), inclusive quando o bruto do dataset some por inteiro. Lacuna que a ANS nunca publicou só é aceita se declarada com o motivo em `LACUNAS_DECLARADAS` (`ans_fetcher.fontes`); declaração que aponta para período que existe vira aviso.
+- `discover` acusa (`LACUNA`, campo `lacunas` do `--json`, e conta para o `--fail-on-change`) o período que a própria listagem do servidor não traz entre o primeiro e o último do grupo. O que impede essa conferência (`LACUNAS_DECLARADAS` inválida, entrada sem o mês ou o trimestre) vai para o campo `avisos` (`AVISO`), sem derrubar o `discover`.
+- Um membro do ZIP regional do `benef-regiao` que não siga o nome `tb_br_AAMM.csv` passa a ser erro do dataset (antes era só aviso, e o trimestre ficava fora do lake sem sinal).
+
 ## [0.1.0] - 2026-12-26
 
 ### Adicionado
