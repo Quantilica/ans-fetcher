@@ -80,6 +80,7 @@ try:
         GroupMember,
         LakeWriter,
         SpecLakeConverter,
+        output_id,
         sha256_file,
     )
     from quantilica.analytics.lake_comum import load_packaged_contract, one_line
@@ -379,17 +380,20 @@ def _versao(path: Path) -> tuple[str, str]:
 
 def _membros_regiao(
     raiz: Path, resultado: ConvertResult | None = None
-) -> tuple[dict[str, tuple[Path, str]], list[Path]]:
+) -> tuple[dict[str, tuple[Path, str]], list[Path], dict[Path, list[str]]]:
     """Os trimestres do ``benef-regiao`` e o ZIP de onde cada um se converte.
 
     Varre todos os ZIPs do bruto, do mais antigo ao mais novo: o trimestre fica com o
     membro do ZIP mais recente que o contém. Devolve também os ZIPs que fornecem pelo
     menos um trimestre (os demais, com todos os trimestres já em ZIP mais novo, são
-    versões superadas). ZIP ilegível vai para ``resultado`` como erro; o membro do ZIP
-    mais novo que não segue o nome ``tb_br_AAMM.csv`` também é erro do dataset (o ZIP
-    regional só traz tabelas, e o trimestre de um nome fora do padrão sumiria do lake).
+    versões superadas) e, por ZIP, as competências de **todos** os membros dele (as
+    saídas que o ZIP pode gerar, tenha ou não vencido o trimestre). ZIP ilegível vai
+    para ``resultado`` como erro; o membro do ZIP mais novo que não segue o nome
+    ``tb_br_AAMM.csv`` também é erro do dataset (o ZIP regional só traz tabelas, e o
+    trimestre de um nome fora do padrão sumiria do lake).
     """
     escolhidos: dict[str, tuple[Path, str]] = {}
+    do_zip: dict[Path, list[str]] = {}
     for zip_path in sorted(_arquivos(raiz / REGIAO), key=_versao):
         try:
             with zipfile.ZipFile(zip_path) as zf:
@@ -410,8 +414,27 @@ def _membros_regiao(
                 continue
             competencia = f"{_SECULO + int(achado['aa'])}-{achado['mes']}"
             escolhidos[competencia] = (zip_path, nome)
+            do_zip.setdefault(zip_path, []).append(competencia)
     usados = sorted({zip_path for zip_path, _ in escolhidos.values()}, key=_versao)
-    return escolhidos, usados
+    return escolhidos, usados, do_zip
+
+
+def _saidas_da_regiao(zip_path: Path, competencias: list[str]) -> list[str]:
+    """As saídas que o ZIP regional declara no rodapé de cada Parquet que grava.
+
+    Um ZIP vira **um Parquet por trimestre** (``ano=AAAA/mes=MM/benef-regiao.parquet``),
+    todos com o mesmo bruto de origem. Sem a declaração, a auditoria vê uma origem em
+    vários lugares e acusa ``versao_duplicada``; com ela (``origin_outputs``), confere
+    cada Parquet contra as saídas do ZIP e cada saída em um só lugar. Vale a **união**
+    dos membros do ZIP, e não só dos trimestres que ele ganhou: o trimestre que um ZIP
+    mais novo assumiu continua sendo uma saída que este ZIP poderia gerar, e a
+    declaração dos Parquets que ele manteve não muda a cada ZIP novo (o que
+    reconverteria o lake à toa).
+    """
+    chave = file_key(zip_path)
+    return sorted(
+        output_id({"ano": int(c[:4]), "mes": c[5:]}, chave) for c in set(competencias)
+    )
 
 
 def _versao_mais_nova(raiz: Path) -> Path | None:
@@ -469,7 +492,7 @@ def _periodos_do_bruto(raiz: Path, dataset: str) -> set[int] | None:
     if serie is None:
         return None
     if dataset == REGIAO:
-        competencias, _ = _membros_regiao(raiz)
+        competencias, _, _ = _membros_regiao(raiz)
         return {
             serie.indice(int(c[:4]), (int(c[5:]) - 1) // 3 + 1) for c in competencias
         }
@@ -756,7 +779,7 @@ class AnsLakeConverter(SpecLakeConverter):
         para cada trimestre, o membro do ZIP mais recente que o contém. Assim o lake
         reconstruído do zero fica igual ao lake atualizado a cada ZIP novo.
         """
-        escolhidos, _ = _membros_regiao(raiz, resultado)
+        escolhidos, _, do_zip = _membros_regiao(raiz, resultado)
         if not escolhidos:
             return
         spec = self.specs[REGIAO]
@@ -783,7 +806,14 @@ class AnsLakeConverter(SpecLakeConverter):
         with writer.session():
             for competencia, (zip_path, nome) in sorted(escolhidos.items()):
                 gravou |= self._converter_membro(
-                    writer, spec, contract, zip_path, nome, competencia, resultado
+                    writer,
+                    spec,
+                    contract,
+                    zip_path,
+                    nome,
+                    competencia,
+                    _saidas_da_regiao(zip_path, do_zip[zip_path]),
+                    resultado,
                 )
         if gravou:
             _carimbar_esquema(writer.dataset_dir)
@@ -796,6 +826,7 @@ class AnsLakeConverter(SpecLakeConverter):
         zip_path: Path,
         nome: str,
         competencia: str,
+        saidas: list[str],
         resultado: ConvertResult,
     ) -> bool:
         try:
@@ -812,6 +843,7 @@ class AnsLakeConverter(SpecLakeConverter):
                 quote=spec.quote,
                 escape=spec.escape,
                 parallel=spec.parallel,
+                origin_outputs=saidas,
             )
         except Exception as exc:  # noqa: BLE001 - um membro ruim não derruba os outros
             resultado.errors.append(f"{nome}: {one_line(exc)}")
@@ -837,7 +869,7 @@ class AnsLakeConverter(SpecLakeConverter):
         for dataset in SPECS:
             arquivos = _arquivos(raiz / dataset)
             if dataset == REGIAO:
-                _, usados = _membros_regiao(raiz)
+                _, usados, _ = _membros_regiao(raiz)
                 vigentes = set(usados)
             else:
                 vigentes = set(cast("list[Path]", select_current(arquivos)))

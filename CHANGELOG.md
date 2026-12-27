@@ -12,6 +12,9 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - `discover` acusa (`LACUNA`, campo `lacunas` do `--json`, e conta para o `--fail-on-change`) o período que a própria listagem do servidor não traz entre o primeiro e o último do grupo. O que impede essa conferência (`LACUNAS_DECLARADAS` inválida, entrada sem o mês ou o trimestre) vai para o campo `avisos` (`AVISO`), sem derrubar o `discover`.
 - Um membro do ZIP regional do `benef-regiao` que não siga o nome `tb_br_AAMM.csv` passa a ser erro do dataset (antes era só aviso, e o trimestre ficava fora do lake sem sinal).
 
+### Corrigido
+- `benef-regiao`: o ZIP regional vira um Parquet por trimestre, todos com o mesmo bruto de origem, e a auditoria do lake lia isso como `versao_duplicada` (o bruto "em 4 lugares"). O conversor passa a declarar as saídas do ZIP no rodapé de cada Parquet (`quantilica.origin_outputs`, a união dos trimestres do ZIP), a forma que a auditoria reconhece para um bruto que gera várias saídas: cada Parquet é conferido contra a declaração e cada saída tem de estar em um só lugar. O layout não muda (`ano=AAAA/mes=MM/benef-regiao.parquet`). Os demais datasets têm um Parquet por bruto (o ICB agrupa os ZIPs de um mês num Parquet) e não precisam da declaração.
+
 ## [0.1.0] - 2026-12-26
 
 ### Adicionado
