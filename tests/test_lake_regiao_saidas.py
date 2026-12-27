@@ -56,7 +56,7 @@ def _auditar(entrada: Path, lake_dir: Path):
     fonte = lake_dir / SOURCE_ID
     write_build_manifest(
         fonte,
-        "ensaio",
+        "teste",
         {
             p.relative_to(fonte).as_posix(): p.stat().st_size
             for p in fonte.rglob("*.parquet")
@@ -125,6 +125,8 @@ def test_declara_a_uniao_dos_membros_do_zip_mesmo_os_que_outro_zip_assumiu(
         **{"20261101": _zip("2512", "2603"), "20261201": _zip("2603", "2606")},
     )
     assert _converter(entrada, tmp_path / "lake").errors == []
+    # Sem auditar o lake aqui: o ZIP novo que deixa de trazer um trimestre antigo (a
+    # origem dele fica numa versão superada) é tratado em trabalho separado.
     base = tmp_path / "lake" / SOURCE_ID / REGIAO
     antigo = _rodape(base / "ano=2025" / "mes=12" / "benef-regiao.parquet")
     assert antigo["quantilica.origin_file"] == "benef-regiao@20261101.zip"
