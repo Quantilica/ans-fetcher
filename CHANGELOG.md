@@ -5,6 +5,19 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+- **Muda o nome do arquivo bruto do `benef-regiao`.** O ZIP regional (`benef_regiao_geog.zip`, que a ANS regrava no mesmo nome com os quatro trimestres mais recentes) deixa de ser um nome lógico só (`benef-regiao@<carimbo>.zip`, em que só a versão mais nova era vigente) e passa a levar a data do ZIP na listagem do servidor: `benef-regiao_AAAA-MM-DD@<carimbo>.zip`. Cada ZIP recebido fica guardado para sempre como arquivo bruto próprio. O nome vem só da listagem (a data de modificação do índice, na hora local do servidor, só o dia), nunca do `Last-Modified` do `HEAD`, então o mesmo ZIP dá sempre o mesmo nome e um ZIP já baixado não é baixado de novo; uma listagem sem data legível para o ZIP é erro de listagem (`listing-error`), nunca nome chutado. O layout do lake não muda (`ano=AAAA/mes=MM/benef-regiao.parquet`).
+- O conversor do `benef-regiao` converte cada trimestre do ZIP mais novo (pela data do nome) que o contém, entre todos os ZIPs vigentes (um por data). O ZIP que não fornece nenhum trimestre (a mesma janela regravada) aparece no inventário como superado, sem erro. Um ZIP com o nome antigo, sem data, ainda é aceito, com aviso, como o ZIP mais antigo; um nome fora do padrão é erro. O trimestre cujo Parquet cita outro nome de ZIP (o bruto foi renomeado, ou um ZIP mais novo regravou o mesmo conteúdo) é reconvertido na conversão seguinte, sem reconstruir o dataset.
+- `DatasetEntry` ganha o campo `day`; `entrada_benef_regiao` passa a receber a data da listagem.
+
+### Adicionado
+- Regra de renomeação do bruto (`quantilica.renomeacoes`, `ans_fetcher.renomeacoes`): o ZIP regional já guardado, `benef-regiao@20261207.zip`, vira `benef-regiao_2026-12-07@20261207.zip`. A data é a que a listagem mostrava; um carimbo que a regra não conhece é erro, não data deduzida.
+
+### Corrigido
+- `benef-regiao`: o lake mantém o histórico de trimestres quando o ZIP da fonte deixa de trazer os antigos. Antes, o ZIP novo sem o trimestre mais antigo deixava o Parquet desse trimestre com origem numa versão superada, e a auditoria do lake acusava `origem_superada` e `versao_duplicada` (bloqueantes), o que impedia a fonte de publicar. Agora cada ZIP é vigente no seu nome, e a auditoria passa a cada build, na reconstrução do zero e com o ZIP regravado na mesma janela.
+
 ## [0.2.0] - 2026-12-27
 
 ### Adicionado
