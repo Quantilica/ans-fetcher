@@ -16,7 +16,7 @@ pytest.importorskip("quantilica.analytics.lake")
 
 from ans_fetcher import fontes  # noqa: E402
 from ans_fetcher.continuidade import Lacuna  # noqa: E402
-from ans_fetcher.lake import SOURCE_ID, _periodos_do_bruto, converter  # noqa: E402
+from ans_fetcher.lake import _periodos_do_bruto, converter  # noqa: E402
 
 ICB = "icb-beneficiarios"
 NIP = "nip"
@@ -345,7 +345,12 @@ def _zip_regiao(*aamm: str) -> bytes:
 
 def test_regiao_sem_um_trimestre_no_meio_e_erro(tmp_path: Path) -> None:
     raiz = tmp_path / "raw"
-    _grava(raiz, REGIAO, "benef-regiao@20261207.zip", _zip_regiao("2512", "2606"))
+    _grava(
+        raiz,
+        REGIAO,
+        "benef-regiao_2026-12-07@20261207.zip",
+        _zip_regiao("2512", "2606"),
+    )
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=[REGIAO])
     (erro,) = resultado.errors
     assert "trimestres inteiros ausentes do bruto: 2026-T1" in erro
@@ -357,21 +362,26 @@ def test_regiao_com_trimestres_seguidos_nao_tem_erro(tmp_path: Path) -> None:
     _grava(
         raiz,
         REGIAO,
-        "benef-regiao@20261207.zip",
+        "benef-regiao_2026-12-07@20261207.zip",
         _zip_regiao("2512", "2603", "2606"),
     )
     assert converter.convert(raiz, tmp_path / "lake", datasets=[REGIAO]).errors == []
 
 
-def test_regiao_nao_acusa_trimestre_que_so_o_lake_tem(tmp_path: Path) -> None:
-    """O ZIP regional só traz os trimestres recentes: o lake guarda os antigos."""
-    raiz, lake = tmp_path / "raw", tmp_path / "lake"
-    _grava(raiz, REGIAO, "benef-regiao@20261101.zip", _zip_regiao("2512", "2603"))
-    assert converter.convert(raiz, lake, datasets=[REGIAO]).errors == []
-    (raiz / REGIAO / "benef-regiao@20261101.zip").unlink()
-    _grava(raiz, REGIAO, "benef-regiao@20261201.zip", _zip_regiao("2603", "2606"))
-    assert converter.convert(raiz, lake, datasets=[REGIAO]).errors == []
-    assert (lake / SOURCE_ID / REGIAO / "ano=2025").is_dir()  # o antigo ficou
+def test_regiao_trimestres_de_zips_diferentes_formam_a_serie(tmp_path: Path) -> None:
+    """Cada ZIP guardado traz uma janela: a série é a união delas, sem buraco."""
+    raiz = tmp_path / "raw"
+    _grava(raiz, REGIAO, "benef-regiao_2026-10-05@20261005.zip", _zip_regiao("2512"))
+    _grava(raiz, REGIAO, "benef-regiao_2027-01-04@20270104.zip", _zip_regiao("2603"))
+    assert converter.convert(raiz, tmp_path / "lake", datasets=[REGIAO]).errors == []
+
+
+def test_regiao_buraco_entre_zips_de_datas_diferentes_e_erro(tmp_path: Path) -> None:
+    raiz = tmp_path / "raw"
+    _grava(raiz, REGIAO, "benef-regiao_2026-10-05@20261005.zip", _zip_regiao("2512"))
+    _grava(raiz, REGIAO, "benef-regiao_2027-04-05@20270405.zip", _zip_regiao("2606"))
+    (erro,) = converter.convert(raiz, tmp_path / "lake", datasets=[REGIAO]).errors
+    assert "trimestres inteiros ausentes do bruto: 2026-T1" in erro
 
 
 def test_cadop_nao_tem_serie(tmp_path: Path) -> None:

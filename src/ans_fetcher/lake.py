@@ -34,10 +34,16 @@ Parquet e listada em ``quantilica.missing_columns``.
 A codificação das demonstrações contábeis é detectada por arquivo: UTF-8 até 2006 e
 desde 2021-T4 (com exceções), Latin-1 de 2007 a 2021-T3. Os demais conjuntos são UTF-8.
 
-No ``benef-regiao`` o ZIP só guarda os trimestres recentes: cada trimestre é convertido
-do ZIP mais recente que o contém (todos os ZIPs do bruto são varridos), então o lake
-reconstruído do zero é igual ao lake atualizado a cada ZIP novo. As demonstrações
-contábeis têm ainda uma conferência: ``data_referencia`` tem de ser o 1º dia do
+No ``benef-regiao`` o ZIP só guarda os quatro trimestres mais recentes e a ANS o
+regrava no mesmo nome. Cada ZIP recebido é um arquivo bruto próprio, com a data da
+listagem no nome lógico (``benef-regiao_2026-12-07@20261207.zip``), e fica guardado: o
+lake acumula o histórico. Cada trimestre é convertido do ZIP mais novo (pela data do
+nome) que o contém, entre todos os ZIPs vigentes (um por data), então o lake
+reconstruído do zero é igual ao lake atualizado a cada ZIP novo. O Parquet segue em
+``ano=AAAA/mes=MM/benef-regiao.parquet`` (a chave de saída é fixa, não o nome do ZIP). O
+nome antigo, sem data (``benef-regiao@20261207.zip``), ainda é aceito, com aviso, como o
+ZIP mais antigo. As demonstrações contábeis têm ainda uma conferência:
+``data_referencia`` tem de ser o 1º dia do
 trimestre da partição, ou o arquivo falha (uma grafia de data com dia e mês trocados
 daria uma data válida e errada). O CEP da Cadop tem 8 dígitos; um CEP com menos de 7 é
 truncado e vira nulo.
@@ -138,6 +144,8 @@ _TRIMESTRE = re.compile(r"^demonstracoes-contabeis_(?P<ano>\d{4})-T(?P<tri>[1-4]
 _ANO = re.compile(r"^(?:hc-ressarcimento|nip)_(?P<ano>\d{4})$")
 _MEMBRO_REGIAO = re.compile(r"^tb_br_(?P<aa>\d{2})(?P<mes>\d{2})\.csv$", re.IGNORECASE)
 _CARIMBO = re.compile(r"@(?P<carimbo>[0-9T]+)(?=\.|$)")
+#: O nome lógico de um ZIP regional: ``benef-regiao_AAAA-MM-DD`` (a data da listagem).
+_ZIP_REGIAO = re.compile(rf"^{REGIAO}_(?P<data>\d{{4}}-\d{{2}}-\d{{2}})$")
 
 #: Primeiro ano do século que o ``AAMM`` do nome do membro de ``benef-regiao`` completa
 #: (``2512`` é dezembro de 2025): a série começa em 2017.
@@ -372,10 +380,50 @@ def _membro_icb(
     )
 
 
-def _versao(path: Path) -> tuple[str, str]:
-    """O carimbo ``@AAAAMMDD`` do bruto (sem carimbo, a versão mais antiga) e o nome."""
-    achado = _CARIMBO.search(path.name)
-    return (achado["carimbo"] if achado else "", path.name)
+def _versao(path: Path) -> tuple[str, str, str]:
+    """A ordem dos ZIPs regionais: a data do nome, o carimbo ``@`` e o nome.
+
+    O nome antigo, sem data (``benef-regiao@20261207.zip``), vem antes de qualquer ZIP
+    datado: é o mais antigo possível.
+    """
+    achado = _ZIP_REGIAO.match(file_key(path))
+    carimbo = _CARIMBO.search(path.name)
+    return (
+        achado["data"] if achado else "",
+        carimbo["carimbo"] if carimbo else "",
+        path.name,
+    )
+
+
+def _zips_regiao(raiz: Path, resultado: ConvertResult | None = None) -> list[Path]:
+    """Os ZIPs regionais vigentes, do mais antigo ao mais novo.
+
+    Um por nome lógico (por data): de duas versões do mesmo nome vale a de maior
+    carimbo, como em qualquer outro dataset. O nome sem data (``benef-regiao``) é aceito
+    como o ZIP mais antigo, com um aviso em ``resultado``; um nome que não é nem esse
+    nem ``benef-regiao_AAAA-MM-DD`` é erro e o ZIP fica de fora (seus trimestres não
+    entrariam no lake sem sinal).
+    """
+    zips: list[Path] = []
+    for zip_path in cast("list[Path]", select_current(_arquivos(raiz / REGIAO))):
+        chave = file_key(zip_path)
+        if chave != REGIAO and _ZIP_REGIAO.match(chave) is None:
+            if resultado is not None:
+                resultado.errors.append(
+                    f"{zip_path.name}: o nome do ZIP regional tem de ser "
+                    f"{REGIAO}_AAAA-MM-DD@<carimbo>.zip (a data é a da listagem do "
+                    "servidor); o ZIP não foi convertido"
+                )
+            continue
+        if chave == REGIAO and resultado is not None:
+            resultado.warnings.append(
+                f"{zip_path.name}: nome sem a data do ZIP (padrão antigo): tratado "
+                "como o ZIP mais antigo; renomeie o bruto para "
+                f"{REGIAO}_AAAA-MM-DD@<carimbo>.zip (regra de renomeação do "
+                "ans-fetcher)"
+            )
+        zips.append(zip_path)
+    return sorted(zips, key=_versao)
 
 
 def _membros_regiao(
@@ -383,18 +431,19 @@ def _membros_regiao(
 ) -> tuple[dict[str, tuple[Path, str]], list[Path], dict[Path, list[str]]]:
     """Os trimestres do ``benef-regiao`` e o ZIP de onde cada um se converte.
 
-    Varre todos os ZIPs do bruto, do mais antigo ao mais novo: o trimestre fica com o
-    membro do ZIP mais recente que o contém. Devolve também os ZIPs que fornecem pelo
-    menos um trimestre (os demais, com todos os trimestres já em ZIP mais novo, são
-    versões superadas) e, por ZIP, as competências de **todos** os membros dele (as
-    saídas que o ZIP pode gerar, tenha ou não vencido o trimestre). ZIP ilegível vai
-    para ``resultado`` como erro; o membro do ZIP mais novo que não segue o nome
-    ``tb_br_AAMM.csv`` também é erro do dataset (o ZIP regional só traz tabelas, e o
-    trimestre de um nome fora do padrão sumiria do lake).
+    Varre todos os ZIPs vigentes do bruto (um por data), do mais antigo ao mais novo: o
+    trimestre fica com o membro do ZIP mais novo que o contém. Devolve também os ZIPs
+    que fornecem pelo menos um trimestre (os demais, com todos os trimestres já em ZIP
+    mais novo, são versões superadas) e, por ZIP, as competências de **todos** os
+    membros dele (as saídas que o ZIP pode gerar, tenha ou não vencido o trimestre).
+    ZIP ilegível vai para ``resultado`` como erro; o membro do ZIP mais novo (pela data
+    do nome) que não segue o nome ``tb_br_AAMM.csv`` também é erro do dataset (o ZIP
+    regional só traz tabelas, e o trimestre de um nome fora do padrão sumiria do lake).
     """
     escolhidos: dict[str, tuple[Path, str]] = {}
     do_zip: dict[Path, list[str]] = {}
-    for zip_path in sorted(_arquivos(raiz / REGIAO), key=_versao):
+    zips = _zips_regiao(raiz, resultado)
+    for zip_path in zips:
         try:
             with zipfile.ZipFile(zip_path) as zf:
                 nomes = [i.filename for i in zf.infolist() if not i.is_dir()]
@@ -405,7 +454,7 @@ def _membros_regiao(
         for nome in sorted(nomes):
             achado = _MEMBRO_REGIAO.match(nome)
             if achado is None:
-                if resultado is not None and zip_path == _versao_mais_nova(raiz):
+                if resultado is not None and zip_path == zips[-1]:
                     resultado.errors.append(
                         f"{zip_path.name}: membro {nome} não segue o nome "
                         "tb_br_AAMM.csv: o trimestre dele ficaria fora do lake sem "
@@ -419,7 +468,7 @@ def _membros_regiao(
     return escolhidos, usados, do_zip
 
 
-def _saidas_da_regiao(zip_path: Path, competencias: list[str]) -> list[str]:
+def _saidas_da_regiao(competencias: list[str]) -> list[str]:
     """As saídas que o ZIP regional declara no rodapé de cada Parquet que grava.
 
     Um ZIP vira **um Parquet por trimestre** (``ano=AAAA/mes=MM/benef-regiao.parquet``),
@@ -429,17 +478,36 @@ def _saidas_da_regiao(zip_path: Path, competencias: list[str]) -> list[str]:
     dos membros do ZIP, e não só dos trimestres que ele ganhou: o trimestre que um ZIP
     mais novo assumiu continua sendo uma saída que este ZIP poderia gerar, e a
     declaração dos Parquets que ele manteve não muda a cada ZIP novo (o que
-    reconverteria o lake à toa).
+    reconverteria o lake à toa). A chave de saída é fixa (``benef-regiao``), a mesma em
+    todos os ZIPs: o nome do ZIP não entra.
     """
-    chave = file_key(zip_path)
     return sorted(
-        output_id({"ano": int(c[:4]), "mes": c[5:]}, chave) for c in set(competencias)
+        output_id({"ano": int(c[:4]), "mes": c[5:]}, REGIAO) for c in set(competencias)
     )
 
 
-def _versao_mais_nova(raiz: Path) -> Path | None:
-    zips = sorted(_arquivos(raiz / REGIAO), key=_versao)
-    return zips[-1] if zips else None
+def _origem_difere(dataset_dir: Path, competencia: str, zip_nome: str) -> bool:
+    """O Parquet do trimestre já existe e cita outro ZIP como origem.
+
+    Com a chave de saída fixa, o conversor pula o Parquet que já tem o ``sha256`` do
+    ZIP; o ZIP renomeado (o mesmo conteúdo sob outro nome) ou o mais novo que regravou
+    o mesmo conteúdo seria pulado e o rodapé ficaria com um nome que já não é o do
+    bruto vigente. Quem chama reconverte esse trimestre.
+    """
+    parquet = (
+        dataset_dir
+        / f"ano={competencia[:4]}"
+        / f"mes={competencia[5:]}"
+        / f"{REGIAO}.parquet"
+    )
+    if not parquet.is_file():
+        return False
+    try:
+        meta = pl.read_parquet_metadata(parquet)
+    except Exception:  # noqa: BLE001 - ilegível: o escritor decide (e reconverte)
+        return False
+    origem = meta.get("quantilica.origin_file")
+    return origem is not None and origem != zip_nome
 
 
 def _conferir_trimestres(raiz: Path, lake_dir: Path, resultado: ConvertResult) -> None:
@@ -518,8 +586,9 @@ _PASTA_DO_PERIODO = {
 def _periodos_do_lake(dataset_dir: Path, dataset: str) -> set[int]:
     """Os períodos que o lake já tem em ``dataset_dir`` (pasta com ao menos um Parquet).
 
-    Só os datasets cujo bruto guarda a série inteira (não o ``benef-regiao``, cujo ZIP
-    só traz os trimestres recentes).
+    Só os datasets cujo nome de arquivo traz o período e cuja pasta do lake o repete
+    (não o ``benef-regiao``, em que a pasta ``mes=`` é o mês do trimestre e o período
+    vem do membro do ZIP).
     """
     serie = SERIES[dataset]
     abaixo = _PASTA_DO_PERIODO.get(dataset)
@@ -772,12 +841,16 @@ class AnsLakeConverter(SpecLakeConverter):
         force: bool,
         if_converter_older: bool | None,
     ) -> None:
-        """Converte cada trimestre do ZIP mais recente que o traz.
+        """Converte cada trimestre do ZIP mais novo que o traz.
 
-        O ZIP regional só guarda os trimestres recentes: o ZIP novo deixa de trazer os
-        mais antigos. Por isso o conversor varre **todos** os ZIPs do bruto e converte,
-        para cada trimestre, o membro do ZIP mais recente que o contém. Assim o lake
-        reconstruído do zero fica igual ao lake atualizado a cada ZIP novo.
+        O ZIP regional só guarda os quatro trimestres mais recentes: o ZIP novo deixa de
+        trazer os mais antigos. Por isso cada ZIP recebido fica no bruto (um nome lógico
+        por data) e o conversor varre **todos** os ZIPs vigentes, convertendo, para cada
+        trimestre, o membro do ZIP mais novo que o contém. Assim o lake acumula o
+        histórico e, reconstruído do zero, fica igual ao lake atualizado a cada ZIP
+        novo. O trimestre cujo Parquet cita outro nome de ZIP (o bruto foi renomeado, ou
+        um ZIP mais novo regravou o mesmo conteúdo) é reconvertido, para o rodapé citar
+        o ZIP vigente.
         """
         escolhidos, _, do_zip = _membros_regiao(raiz, resultado)
         if not escolhidos:
@@ -812,8 +885,11 @@ class AnsLakeConverter(SpecLakeConverter):
                     zip_path,
                     nome,
                     competencia,
-                    _saidas_da_regiao(zip_path, do_zip[zip_path]),
+                    _saidas_da_regiao(do_zip[zip_path]),
                     resultado,
+                    forcar=_origem_difere(
+                        writer.dataset_dir, competencia, zip_path.name
+                    ),
                 )
         if gravou:
             _carimbar_esquema(writer.dataset_dir)
@@ -828,11 +904,16 @@ class AnsLakeConverter(SpecLakeConverter):
         competencia: str,
         saidas: list[str],
         resultado: ConvertResult,
+        *,
+        forcar: bool = False,
     ) -> bool:
+        forcado = writer.force
+        writer.force = forcado or forcar
         try:
             escrito = writer.write_duckdb(
                 zip_path,
                 partitions={"ano": int(competencia[:4]), "mes": competencia[5:]},
+                file_key_name=REGIAO,
                 separator=spec.separator,
                 encoding=spec.encoding,
                 header=spec.header,
@@ -848,6 +929,8 @@ class AnsLakeConverter(SpecLakeConverter):
         except Exception as exc:  # noqa: BLE001 - um membro ruim não derruba os outros
             resultado.errors.append(f"{nome}: {one_line(exc)}")
             return False
+        finally:
+            writer.force = forcado
         if escrito.status == "skipped":
             resultado.skipped += 1
         else:
