@@ -105,7 +105,8 @@ def test_mes_parcial_conta_como_presente_e_o_erro_e_o_do_mes_incompleto(
 
 
 def test_mes_parcial_e_mes_ausente_aparecem_juntos(tmp_path: Path) -> None:
-    """O caso de 27/12/2026: meses parciais e meses inteiros sem registro."""
+    """Meses parciais e meses inteiros que não chegaram ao conversor, juntos: arquivos
+    baixados que não estão na pasta do bruto não deixam nenhum registro para recusar."""
     raiz = tmp_path / "raw"
     _grava_icb(raiz, 2026, 7)
     _grava_icb(raiz, 2026, 9, ufs=("AC",))
@@ -229,6 +230,38 @@ def test_periodo_do_lake_que_o_bruto_nao_traz_mais_e_erro(tmp_path: Path) -> Non
     (erro,) = resultado.errors
     assert "anos que o lake já tem e o bruto não traz mais: 2013" in erro
     assert "(o bruto vai de 2011 a 2012)" in erro
+
+
+def test_bruto_do_dataset_sumido_por_inteiro_com_lake_publicado_e_erro(
+    tmp_path: Path,
+) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_nip(raiz, 2011, 2012)
+    assert _converter(raiz, lake, NIP).errors == []
+    for arquivo in (raiz / NIP).glob("nip_*"):
+        arquivo.unlink()  # a pasta continua, mas sem nenhum período
+    (erro,) = _converter(raiz, lake, NIP).errors
+    assert "anos que o lake já tem e o bruto não traz mais: 2011 a 2012" in erro
+    assert "o bruto não traz nenhum período" in erro
+
+
+def test_pasta_do_bruto_inexistente_com_lake_publicado_tambem_e_erro(
+    tmp_path: Path,
+) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _grava_nip(raiz, 2011)
+    assert _converter(raiz, lake, NIP).errors == []
+    (raiz / NIP / "nip_2011@20261207.csv").unlink()
+    (raiz / NIP).rmdir()
+    (erro,) = _converter(raiz, lake, NIP).errors
+    assert "anos que o lake já tem e o bruto não traz mais: 2011" in erro
+
+
+def test_bruto_vazio_na_primeira_carga_e_inerte(tmp_path: Path) -> None:
+    raiz = tmp_path / "raw"
+    (raiz / NIP).mkdir(parents=True)
+    resultado = _converter(raiz, tmp_path / "lake", NIP)
+    assert resultado.errors == [] and resultado.warnings == []
 
 
 def test_ponta_ausente_sem_lake_anterior_o_bruto_sozinho_nao_pega(

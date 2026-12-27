@@ -587,17 +587,19 @@ def test_zip_ilegivel_da_regiao_e_erro_do_arquivo(tmp_path: Path) -> None:
     assert any("ZIP ilegível" in e for e in resultado.errors)
 
 
-def test_membro_desconhecido_do_zip_regional_vira_aviso(tmp_path: Path) -> None:
+def test_membro_desconhecido_do_zip_regional_e_erro_do_dataset(tmp_path: Path) -> None:
     raiz = tmp_path / "raw"
     zip_ = montar_zip(
-        {"tb_br_2512.csv": ler("regiao/tb_br_2512.csv"), "LEIAME.txt": b"x"}
+        {
+            "tb_br_2512.csv": ler("regiao/tb_br_2512.csv"),
+            "tb_br_202612.csv": ler("regiao/tb_br_2512.csv"),
+        }
     )
     _grava(raiz, "benef-regiao", "benef-regiao@20261207.zip", zip_)
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=["benef-regiao"])
-    assert resultado.converted == 1 and resultado.errors == []
-    assert resultado.warnings == [
-        "benef-regiao@20261207.zip: membro LEIAME.txt sem tabela (fica só no bruto)"
-    ]
+    assert resultado.converted == 1 and resultado.warnings == []
+    (erro,) = resultado.errors
+    assert "benef-regiao@20261207.zip: membro tb_br_202612.csv não segue o nome" in erro
 
 
 def test_so_a_versao_vigente_converte_e_o_inventario_diz_o_resto(

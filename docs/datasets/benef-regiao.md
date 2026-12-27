@@ -88,7 +88,7 @@ Contagens de beneficiários de planos de saúde cruzadas por trimestre, UF, capi
 
 - Dataset `benef-regiao`, particionado por `ano=AAAA/mes=MM` (o mês do trimestre: `tb_br_2512.csv` é `ano=2025/mes=12`), um Parquet por trimestre. As partições vêm do **nome do membro do ZIP**, lido um membro por vez; cada trimestre é um período próprio, então não há o que agrupar. A coluna `competencia` (do `ID_CMPT` do CSV) é uma data, o primeiro dia do mês, e vale o mesmo que `ano` e `mes`.
 - Tipos pelo contrato (`contratos/benef-regiao.columns.toml`): quantidades `int32`; todos os códigos como texto, para não perder os zeros à esquerda (`000000` é "não é capital", `00000` é "não é região metropolitana").
-- Um membro do ZIP que não seja `tb_br_<AAMM>.csv` vira aviso e fica só no bruto.
+- Um membro do ZIP mais recente que não seja `tb_br_<AAMM>.csv` é erro do dataset: o trimestre dele ficaria fora do lake sem sinal. O ZIP real traz só os quatro CSVs trimestrais, sem arquivo de documentação.
 
 ## Cuidados de uso
 

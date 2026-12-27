@@ -16,6 +16,7 @@ import pytest
 from conftest import FakeAns, publicar_tudo
 
 from ans_fetcher import catalog, discover, fontes, listagem
+from ans_fetcher._catalog_base import DatasetEntry
 from ans_fetcher.catalog import list_datasets
 from ans_fetcher.continuidade import Lacuna
 from ans_fetcher.discover import (
@@ -723,3 +724,61 @@ def test_ano_do_nip_ausente_no_meio_da_serie_e_lacuna(
     assert relatorio.lacunas == [
         {"group": "nip", "ausentes": ["2019"], "faixas": "2019"}
     ]
+
+
+def _entrada_trimestral(ano: int, trimestre: int | None) -> DatasetEntry:
+    return DatasetEntry(
+        id=f"demonstracoes-contabeis_{ano}-T{trimestre}",
+        name="x",
+        url="https://exemplo.invalid/x.zip",
+        ext="zip",
+        group="demonstracoes-contabeis",
+        year=ano,
+        quarter=trimestre,
+    )
+
+
+def test_entrada_sem_trimestre_nao_tem_periodo() -> None:
+    assert (
+        discover._periodo_da_entrada(
+            "demonstracoes-contabeis", _entrada_trimestral(2026, None)
+        )
+        is None
+    )
+    certo = discover._periodo_da_entrada(
+        "demonstracoes-contabeis", _entrada_trimestral(2026, 1)
+    )
+    assert certo == fontes.SERIES["demonstracoes-contabeis"].ler("2026-T1")
+
+
+def test_entrada_sem_trimestre_nao_tapa_o_buraco_e_vira_aviso() -> None:
+    """Sem trimestre, a entrada não pode ser lida como o T4 do ano anterior."""
+    entradas = [
+        _entrada_trimestral(2025, 1),
+        _entrada_trimestral(2025, 2),
+        _entrada_trimestral(2025, 3),
+        _entrada_trimestral(2026, 1),
+        _entrada_trimestral(2026, None),
+    ]
+    avisos: list[str] = []
+    achados = discover._lacunas(
+        {"demonstracoes-contabeis": discover.Achados(entradas=entradas)}, avisos
+    )
+    assert [a["faixas"] for a in achados] == ["2025-T4"]
+    (aviso,) = avisos
+    assert "demonstracoes-contabeis_2026-TNone" in aviso
+
+
+def test_lacunas_declaradas_invalidas_sao_aviso_do_discover_e_nao_excecao(
+    servidor: FakeAns, cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        fontes.LACUNAS_DECLARADAS,
+        "nip",
+        (Lacuna("2012-03", "rótulo de mês num anual"),),
+    )
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE)
+    (aviso,) = relatorio.avisos
+    assert aviso.startswith("nip: lacunas declaradas inválidas")
+    assert relatorio.has_changes
+    assert relatorio.to_dict()["avisos"] == [aviso]

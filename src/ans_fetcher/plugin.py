@@ -297,6 +297,8 @@ def _imprimir(relatorio: discover.DiscoverReport) -> None:
             f"ATRASO           {item['group']}: esperado {item['esperado']}, "
             f"último na listagem {item['ultimo'] or 'nenhum'}"
         )
+    for texto in relatorio.avisos:
+        _out(f"AVISO            {texto}")
     for item in relatorio.novas:
         _out(f"NOVO             {item['group']} {item['id']}")
     for grupo in relatorio.sem_bruto:

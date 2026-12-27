@@ -385,7 +385,9 @@ def _membros_regiao(
     Varre todos os ZIPs do bruto, do mais antigo ao mais novo: o trimestre fica com o
     membro do ZIP mais recente que o contém. Devolve também os ZIPs que fornecem pelo
     menos um trimestre (os demais, com todos os trimestres já em ZIP mais novo, são
-    versões superadas). ZIP ilegível e membro desconhecido vão para ``resultado``.
+    versões superadas). ZIP ilegível vai para ``resultado`` como erro; o membro do ZIP
+    mais novo que não segue o nome ``tb_br_AAMM.csv`` também é erro do dataset (o ZIP
+    regional só traz tabelas, e o trimestre de um nome fora do padrão sumiria do lake).
     """
     escolhidos: dict[str, tuple[Path, str]] = {}
     for zip_path in sorted(_arquivos(raiz / REGIAO), key=_versao):
@@ -400,8 +402,10 @@ def _membros_regiao(
             achado = _MEMBRO_REGIAO.match(nome)
             if achado is None:
                 if resultado is not None and zip_path == _versao_mais_nova(raiz):
-                    resultado.warnings.append(
-                        f"{zip_path.name}: membro {nome} sem tabela (fica só no bruto)"
+                    resultado.errors.append(
+                        f"{zip_path.name}: membro {nome} não segue o nome "
+                        "tb_br_AAMM.csv: o trimestre dele ficaria fora do lake sem "
+                        "sinal; confira o ZIP e o padrão de nome antes de publicar"
                     )
                 continue
             competencia = f"{_SECULO + int(achado['aa'])}-{achado['mes']}"
@@ -524,7 +528,9 @@ def _conferir_continuidade(
     lake já publicado tem um período que o bruto não traz mais.
 
     A série é toda a que o bruto mostra, não só os arquivos novos: a conversão
-    incremental pula o que não mudou, mas esta conferência não.
+    incremental pula o que não mudou, mas esta conferência não. Com ``presentes`` vazio
+    (o bruto do dataset sumiu por inteiro) só roda a conferência do lake: se ele já tem
+    períodos, é erro; na primeira carga (lake vazio) não há o que acusar.
     """
     serie = SERIES[dataset]
     lacunas = LACUNAS_DECLARADAS.get(dataset, ())
@@ -540,12 +546,14 @@ def _conferir_continuidade(
             "que existe no bruto; revise LACUNAS_DECLARADAS"
         )
     if achado.primeiro is None or achado.ultimo is None:
-        return
-    de_a = f"{serie.rotulo(achado.primeiro)} a {serie.rotulo(achado.ultimo)}"
+        de_a = "o bruto não traz nenhum período"
+    else:
+        de_a = f"o bruto vai de {serie.rotulo(achado.primeiro)} a "
+        de_a += serie.rotulo(achado.ultimo)
     if achado.ausentes:
         resultado.errors.append(
             f"{dataset}: {serie.plural} inteiros ausentes do bruto: "
-            f"{faixas(achado.ausentes, serie)} (o bruto vai de {de_a}); o dataset não "
+            f"{faixas(achado.ausentes, serie)} ({de_a}); o dataset não "
             "deve ser publicado com lacuna: confira se a coleta trouxe todos os "
             "arquivos do período e se eles chegaram a esta pasta (ou, se a ANS nunca "
             "os publicou, declare a lacuna em LACUNAS_DECLARADAS, com o motivo)"
@@ -568,7 +576,7 @@ def _conferir_continuidade(
     if sumidos:
         resultado.errors.append(
             f"{dataset}: {serie.plural} que o lake já tem e o bruto não traz mais: "
-            f"{faixas(sumidos, serie)} (o bruto vai de {de_a}); o bruto está "
+            f"{faixas(sumidos, serie)} ({de_a}); o bruto está "
             "incompleto, e não se publica por cima do que já estava no lake"
         )
 
@@ -602,7 +610,7 @@ class AnsLakeConverter(SpecLakeConverter):
         )
         for dataset in pedidos:
             presentes = _periodos_do_bruto(Path(input_dir), dataset)
-            if presentes:
+            if presentes is not None:
                 _conferir_continuidade(Path(lake_dir), dataset, presentes, resultado)
         if ICB in pedidos:
             self._converter_icb(
