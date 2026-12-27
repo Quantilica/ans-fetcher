@@ -19,9 +19,9 @@ O catálogo **não** fixa ano nem mês final: as entradas de período vêm da li
 servidor (``discover.py``), então o primeiro arquivo de 2027 aparece sozinho no dia em
 que a ANS o publicar. A Cadop (regerada todo dia) tem nome fixo e não pede listagem. O
 ZIP de beneficiários por região também tem nome fixo no servidor, mas o nome lógico da
-entrada leva a data da listagem (``benef-regiao_2026-12-07``): cada ZIP regravado é um
-arquivo bruto novo, e o anterior fica guardado. ``quantilica ans discover`` confere que
-os arquivos continuam lá.
+entrada leva o dia e a hora da listagem (``benef-regiao_2026-12-07_0922``): cada ZIP
+regravado é um arquivo bruto novo, e o anterior fica guardado. ``quantilica ans
+discover`` confere que os arquivos continuam lá.
 
 O TISS, o SIB e o RPC/NTRP ficam para versões futuras (volume).
 """

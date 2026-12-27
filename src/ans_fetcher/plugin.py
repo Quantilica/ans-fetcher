@@ -19,13 +19,15 @@ from quantilica.cli.sdk import (
     default_client,
     make_resolve_groups,
 )
+from quantilica.core.exceptions import FetchError
 from quantilica.core.http import HostPolicy, HttpClient
 from quantilica.core.lazy_convert import lazy_lake_convert
 from quantilica.core.logging import configure_cli_logging
+from quantilica.core.manifests import manifest_sidecar_path
 from quantilica.core.registry import FetcherInfo
 from quantilica.core.sync import FreshnessPolicy
 
-from . import catalog, discover
+from . import catalog, discover, regiao
 from .catalog import GROUP_ALIASES, GROUPS
 from .fontes import BASE_PDA, PASTAS
 from .storage import DataRepository
@@ -128,6 +130,31 @@ class AnsApp(FetcherApp):
                 self._listados[grupo] = lidas
             entradas.extend(self._listados[grupo])
         return entradas
+
+    def _download_file(self, url: str, output: Path, *args: Any, **kwargs: Any) -> Path:
+        """Baixa o arquivo e, no ZIP regional, confere a hora do nome com a do arquivo.
+
+        O nome do ZIP regional (``benef-regiao_AAAA-MM-DD_HHMM``) vem da listagem do
+        servidor, e o conteúdo, do ``GET``. Se a ANS regravou o ZIP entre as duas
+        leituras, o conteúdo novo cairia sob o nome do ZIP anterior. Depois do
+        download, o minuto do ``Last-Modified`` gravado no manifesto tem de coincidir
+        com o ``HHMM`` do nome (as horas podem diferir pelo fuso); se não, a entrada
+        falha e o arquivo recém-gravado é removido, para a próxima coleta lê-lo sob o
+        nome certo. Um arquivo que já existia no caminho não é apagado.
+        """
+        existia = output.exists()
+        caminho = super()._download_file(url, output, *args, **kwargs)
+        conferencia = regiao.conferir_hora_do_nome(caminho)
+        if conferencia is None:
+            return caminho
+        nivel, texto = conferencia
+        if nivel == "aviso":
+            logger.warning("ans: %s", texto)
+            return caminho
+        if not existia:
+            caminho.unlink(missing_ok=True)
+            manifest_sidecar_path(caminho).unlink(missing_ok=True)
+        raise FetchError(texto)
 
     def _falhas_pendentes(self) -> dict[str, str]:
         """Entrega as falhas de listagem anotadas e zera a memória."""

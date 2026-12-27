@@ -18,7 +18,7 @@ from pathlib import Path
 import polars as pl
 import pyarrow.parquet as pq
 import pytest
-from conftest import ler, montar_zip
+from conftest import gravar_manifesto, ler, montar_zip
 
 pytest.importorskip("quantilica.analytics.lake")
 
@@ -538,3 +538,129 @@ def test_a_cura_de_origem_olha_todas_as_partes_da_saida(tmp_path: Path) -> None:
     assert (
         lake_mod._origem_difere(tmp_path, "2026-03", "novo.zip") is False
     )  # sem pasta
+
+
+def test_zip_reposto_some_o_aviso_quando_um_zip_posterior_assume_os_trimestres(
+    tmp_path: Path,
+) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar(raiz, ZIP1)  # 2512 a 2609
+    _guardar(raiz, ZIP2)  # 2603 a 2612
+    reposto = "benef-regiao_2027-02-01_1530@20270201.zip"
+    _guardar(raiz, reposto, _zip(("2603", "2606", "2609"), 3))
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    assert len(resultado.warnings) == 1  # o ZIP reposto regride
+
+    certo = "benef-regiao_2027-02-01_1800@20270201.zip"  # a janela certa, depois dele
+    _guardar(raiz, certo, _zip(JANELAS[ZIP2], 4))
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    assert resultado.errors == [] and resultado.warnings == []
+    assert set(_origens(_estado(lake)).values()) == {ZIP1, certo}
+
+
+def test_aviso_de_regressao_fica_enquanto_o_zip_reposto_ainda_e_origem(
+    tmp_path: Path,
+) -> None:
+    """O ZIP posterior assume os trimestres que ele traz, mas o 2512 só o ZIP reposto
+    (e o ZIP1) trazem: o 2512 continua vindo do reposto, e o aviso diz só esse."""
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar(raiz, ZIP1)
+    _guardar(raiz, ZIP2)
+    _guardar(raiz, "benef-regiao_2027-02-01_1530@20270201.zip", _zip(JANELAS[ZIP1], 3))
+    _guardar(raiz, "benef-regiao_2027-02-01_1800@20270201.zip", _zip(JANELAS[ZIP2], 4))
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    (aviso,) = resultado.warnings
+    assert "(2025-12)" in aviso and "2026-03" not in aviso
+
+
+# --- a hora do nome contra o Last-Modified do arquivo baixado ------------------------
+
+
+def _guardar_com_manifesto(raiz: Path, nome: str, last_modified: str | None) -> Path:
+    arquivo = _guardar(raiz, nome, _zip(("2512",)))
+    gravar_manifesto(arquivo, last_modified)
+    return arquivo
+
+
+def test_hora_do_nome_confere_a_menos_do_fuso(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    # a listagem real: 09:22 locais (UTC-3) e Last-Modified 12:22:19Z
+    _guardar_com_manifesto(raiz, NOVO, "2026-12-07T12:22:19Z")
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    assert resultado.errors == [] and resultado.warnings == []
+
+
+def test_hora_do_nome_diferente_da_do_arquivo_e_erro_do_dataset(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar_com_manifesto(raiz, NOVO, "2026-12-07T18:40:05Z")  # regravado às 15:40
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    (erro,) = resultado.errors
+    assert "o nome diz 09:22" in erro and "2026-12-07 18:40 UTC" in erro
+
+
+def test_manifesto_sem_last_modified_e_aviso_e_sem_manifesto_nao_confere(
+    tmp_path: Path,
+) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar_com_manifesto(raiz, NOVO, None)
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    assert resultado.errors == []
+    (aviso,) = resultado.warnings
+    assert "não traz o Last-Modified" in aviso
+    sem = tmp_path / "sem"
+    _guardar(sem, NOVO, _zip(("2512",)))
+    resultado = converter.convert(sem / SOURCE_ID, tmp_path / "l2", datasets=[REGIAO])
+    assert resultado.errors == [] and resultado.warnings == []
+
+
+def test_nome_antigo_fica_fora_da_conferencia_de_hora(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar_com_manifesto(raiz, ANTIGO, "2026-12-07T12:22:19Z")
+    resultado = converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    assert resultado.errors == []  # só o aviso do nome antigo
+    (aviso,) = resultado.warnings
+    assert "padrão antigo" in aviso
+
+
+# --- Parquet avulso na partição -------------------------------------------------------
+
+
+def test_parquet_avulso_na_particao_e_erro_e_nao_e_apagado(tmp_path: Path) -> None:
+    """O que um conversor de outra versão deixou (o Parquet com o nome do ZIP ao lado
+    do ``benef-regiao.parquet``): duplicaria as linhas, e o build não pode publicar."""
+    raiz, visao, lake = tmp_path / "raw", tmp_path / "visao", tmp_path / "lake"
+    _guardar(raiz, NOVO, _zip(("2512", "2603")))
+    _limpo(*_build(raiz, visao, lake)[:2])
+    base = lake / SOURCE_ID / REGIAO
+    avulsos = []
+    for pasta in sorted(base.glob("ano=*/mes=*")):
+        avulso = pasta / "benef-regiao_2026-12-07_0922.parquet"
+        avulso.write_bytes((pasta / "benef-regiao.parquet").read_bytes())
+        avulsos.append(avulso)
+
+    _, erros, convertidos = _build(raiz, visao, lake)
+
+    assert convertidos == 0  # nada a reconverter: só o erro
+    assert len(erros) == 2
+    assert (
+        "Parquet avulso em ans/benef-regiao/ano=2025/mes=12/"
+        "benef-regiao_2026-12-07_0922.parquet" in erros[0]
+    )
+    assert "remova o arquivo avulso e converta de novo" in erros[0]
+    assert all(a.is_file() for a in avulsos)  # o conversor não apaga o que não gravou
+    for a in avulsos:
+        a.unlink()
+    _limpo(*_build(raiz, visao, lake)[:2])  # removido o avulso, volta a passar
+
+
+def test_partes_da_saida_nao_sao_avulsas(tmp_path: Path) -> None:
+    raiz, lake = tmp_path / "raw", tmp_path / "lake"
+    _guardar(raiz, NOVO, _zip(("2512",)))
+    converter.convert(raiz / SOURCE_ID, lake, datasets=[REGIAO])
+    pasta = lake / SOURCE_ID / REGIAO / "ano=2025" / "mes=12"
+    (pasta / "benef-regiao.parquet").rename(pasta / "benef-regiao-001.parquet")
+    from ans_fetcher import lake as lake_mod
+
+    resultado = lake_mod.ConvertResult()
+    lake_mod._conferir_avulsos(lake, lake / SOURCE_ID / REGIAO, resultado)
+    assert resultado.errors == []

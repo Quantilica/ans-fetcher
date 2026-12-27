@@ -114,6 +114,7 @@ from ans_fetcher.regiao import (
     avisos_de_ordem,
     classificar,
     competencia_do_membro,
+    conferir_hora_do_nome,
     membros_do_zip,
     ordem,
 )
@@ -400,6 +401,13 @@ def _membros_regiao(
     if resultado is not None:
         resultado.errors.extend(erros)
         resultado.warnings.extend(avisos)
+        for zip_path in zips:
+            conferencia = conferir_hora_do_nome(zip_path)
+            if conferencia is not None:
+                nivel, texto = conferencia
+                (resultado.errors if nivel == "erro" else resultado.warnings).append(
+                    texto
+                )
     for zip_path in zips:
         try:
             nomes = membros_do_zip(zip_path)
@@ -446,6 +454,29 @@ def _saidas_da_regiao(competencias: list[str]) -> list[str]:
 #: Os Parquets de uma saída: ``benef-regiao.parquet`` ou as partes ``benef-regiao-NNN``
 #: (o escritor divide a saída quando pedem ``max_part_bytes``).
 _PARTE_REGIAO = re.compile(rf"^{REGIAO}(?:-\d{{3}})?\.parquet$")
+
+
+def _conferir_avulsos(
+    lake_dir: Path, dataset_dir: Path, resultado: ConvertResult
+) -> None:
+    """Erro do dataset para todo Parquet do ``benef-regiao`` que não é a saída esperada.
+
+    A saída de um trimestre é ``benef-regiao.parquet`` (ou as partes
+    ``benef-regiao-NNN.parquet``). Um Parquet a mais na partição (o que um conversor de
+    outra versão gravou com o nome do ZIP, por exemplo) duplicaria as linhas do
+    trimestre e passaria na auditoria como saída publicável. O conversor não apaga o
+    que não gravou: acusa o caminho e deixa a remoção a quem opera.
+    """
+    for parquet in sorted(dataset_dir.glob("ano=*/mes=*/*.parquet")):
+        if _PARTE_REGIAO.match(parquet.name):
+            continue
+        resultado.errors.append(
+            f"{REGIAO}: Parquet avulso em {parquet.relative_to(lake_dir).as_posix()}: "
+            f"a saída de cada trimestre é {REGIAO}.parquet (ou as partes "
+            f"{REGIAO}-NNN.parquet), e um arquivo a mais duplica as linhas dele; "
+            "remova o arquivo avulso e converta de novo (o conversor não apaga o que "
+            "não gravou)"
+        )
 
 
 def _origem_difere(dataset_dir: Path, competencia: str, zip_nome: str) -> bool:
@@ -823,6 +854,7 @@ class AnsLakeConverter(SpecLakeConverter):
         um ZIP mais novo regravou o mesmo conteúdo) é reconvertido, para o rodapé citar
         o ZIP vigente.
         """
+        _conferir_avulsos(lake_dir, lake_dir / self.source_id / REGIAO, resultado)
         escolhidos, _, do_zip = _membros_regiao(raiz, resultado)
         if not escolhidos:
             return

@@ -667,7 +667,7 @@ def test_arrow_do_contrato_bate_com_o_parquet(lake: Path) -> None:
 
 # --- benef-regiao: o ZIP novo não traz mais os trimestres antigos ---------------------
 
-# Um nome lógico por data da listagem do servidor (``benef-regiao_AAAA-MM-DD``).
+# Um nome lógico por dia e hora da listagem (``benef-regiao_AAAA-MM-DD_HHMM``).
 ZIP_OUT = "benef-regiao_2026-10-01_0900@20261001.zip"
 ZIP_NOV = "benef-regiao_2026-11-01_0900@20261101.zip"
 ZIP_DEZ = "benef-regiao_2026-12-01_0900@20261201.zip"

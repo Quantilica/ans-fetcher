@@ -12,6 +12,7 @@ quem converte é ``lake.py`` e quem avisa o operador é o ``discover``.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import zipfile
 from collections.abc import Iterable
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from quantilica.core.lake import file_key, select_current
+from quantilica.core.manifests import read_manifest_sidecar
 
 from .fontes import GRUPO_REGIAO
 
@@ -29,6 +31,7 @@ __all__ = [
     "avisos_do_bruto",
     "classificar",
     "competencia_do_membro",
+    "conferir_hora_do_nome",
     "membros_do_zip",
     "ordem",
 ]
@@ -116,7 +119,7 @@ def competencia_do_membro(nome: str) -> str | None:
 
 
 def avisos_de_ordem(janelas: dict[Path, list[str]]) -> list[str]:
-    """Os ZIPs cuja janela anda para trás em relação à de um ZIP de data anterior.
+    """Os ZIPs cuja janela anda para trás e que ainda são a origem de algum trimestre.
 
     ``janelas`` é, por ZIP (já em ordem), as competências dos membros. Um ZIP mais novo
     pelo nome cujo último trimestre é anterior ao último de um ZIP mais antigo, com
@@ -124,7 +127,15 @@ def avisos_de_ordem(janelas: dict[Path, list[str]]) -> list[str]:
     uma versão que pode ser anterior a uma retificação (a ANS repôs um ZIP antigo, ou a
     data da listagem andou para trás). Não é erro (pode ser a correção certa), mas o
     operador tem de saber.
+
+    O aviso vale **enquanto** o ZIP que regride ainda fornece (é o ZIP mais novo que
+    contém) algum dos trimestres em comum; um ZIP posterior, com a janela certa, assume
+    esses trimestres e o aviso some.
     """
+    fornecedor: dict[str, Path] = {}
+    for zip_path, competencias in janelas.items():
+        for c in competencias:
+            fornecedor[c] = zip_path
     avisos: list[str] = []
     maior: tuple[str, Path] | None = None
     anteriores: set[str] = set()
@@ -133,12 +144,13 @@ def avisos_de_ordem(janelas: dict[Path, list[str]]) -> list[str]:
             continue
         ultimo = max(competencias)
         comuns = sorted(anteriores & set(competencias))
-        if maior is not None and ultimo < maior[0] and comuns:
+        vigentes = [c for c in comuns if fornecedor[c] == zip_path]
+        if maior is not None and ultimo < maior[0] and vigentes:
             avisos.append(
                 f"{zip_path.name} traz até {ultimo}, mas o ZIP anterior "
                 f"{maior[1].name} traz até {maior[0]}: os trimestres em comum "
-                f"({', '.join(comuns)}) passam a vir do ZIP de nome mais novo, que tem "
-                "a janela mais antiga (a ANS repôs um ZIP antigo?); confira se o "
+                f"({', '.join(vigentes)}) vêm do ZIP de nome mais novo, que tem a "
+                "janela mais antiga (a ANS repôs um ZIP antigo?); confira se o "
                 "conteúdo não regrediu a uma versão anterior a uma retificação"
             )
         if maior is None or ultimo > maior[0]:
@@ -147,11 +159,62 @@ def avisos_de_ordem(janelas: dict[Path, list[str]]) -> list[str]:
     return avisos
 
 
+#: Maior diferença entre a hora local do servidor e o UTC que a conferência aceita.
+_MAIOR_FUSO = dt.timedelta(hours=14)
+
+
+def conferir_hora_do_nome(zip_path: Path) -> tuple[str, str] | None:
+    """Confere o minuto do nome do ZIP com o ``Last-Modified`` do arquivo baixado.
+
+    O nome vem da listagem do servidor (hora local) e o conteúdo, do download (o
+    ``Last-Modified`` do manifesto, em UTC). Se a ANS regrava o ZIP entre a leitura
+    da listagem e o download, o conteúdo novo cairia sob o nome do ZIP anterior. Os dois
+    relógios só podem diferir em horas inteiras (o fuso, com a virada de dia que ele
+    traz, até 14 horas): o minuto tem de coincidir.
+
+    Returns:
+        ``None`` se confere, não é ZIP datado ou não há manifesto ao lado; senão
+        ``("erro", texto)`` (a hora do nome não é a do arquivo) ou ``("aviso", texto)``
+        (o manifesto não traz o ``Last-Modified``: não dá para conferir).
+    """
+    achado = ZIP_REGIAO.match(file_key(zip_path))
+    if achado is None:
+        return None
+    manifesto = read_manifest_sidecar(zip_path)
+    if manifesto is None:
+        return None
+    meta = manifesto.source_meta
+    baixado = meta.last_modified_at if meta is not None else None
+    if baixado is None:
+        return (
+            "aviso",
+            f"{zip_path.name}: o manifesto não traz o Last-Modified do arquivo "
+            "baixado: não foi possível conferir a hora do nome",
+        )
+    hora = achado["hora"]
+    do_nome = dt.datetime.fromisoformat(f"{achado['data']}T{hora[:2]}:{hora[2:]}")
+    do_arquivo = baixado.astimezone(dt.UTC).replace(
+        tzinfo=None, second=0, microsecond=0
+    )
+    diferenca = do_arquivo - do_nome
+    if diferenca.total_seconds() % 3600 == 0 and abs(diferenca) <= _MAIOR_FUSO:
+        return None
+    return (
+        "erro",
+        f"{zip_path.name}: o nome diz {hora[:2]}:{hora[2:]} (hora da listagem) e o "
+        f"arquivo baixado é de {do_arquivo:%Y-%m-%d %H:%M} UTC (Last-Modified do "
+        "manifesto): as horas só podem diferir pelo fuso. A ANS regravou o ZIP entre "
+        "a leitura da listagem e o download? Remova este ZIP (e o manifesto) e "
+        "colete de novo",
+    )
+
+
 def avisos_do_bruto(arquivos: Iterable[Path]) -> list[str]:
     """O que o operador deve saber sobre os ZIPs regionais guardados (``discover``).
 
-    O nome antigo, o nome fora do padrão e a janela que anda para trás. O ZIP ilegível
-    não entra aqui: o conversor o acusa como erro.
+    O nome antigo, o nome fora do padrão, a hora do nome que não é a do arquivo baixado
+    e a janela que anda para trás. O ZIP ilegível não entra aqui: o conversor o acusa
+    como erro.
     """
     zips, erros, avisos = classificar(arquivos)
     janelas: dict[Path, list[str]] = {}
@@ -163,4 +226,5 @@ def avisos_do_bruto(arquivos: Iterable[Path]) -> list[str]:
         janelas[zip_path] = [
             c for n in nomes if (c := competencia_do_membro(n)) is not None
         ]
-    return [*erros, *avisos, *avisos_de_ordem(janelas)]
+    horas = [m for z in zips if (r := conferir_hora_do_nome(z)) for m in [r[1]]]
+    return [*erros, *avisos, *horas, *avisos_de_ordem(janelas)]

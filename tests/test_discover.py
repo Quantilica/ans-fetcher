@@ -13,7 +13,7 @@ import datetime as dt
 from pathlib import Path
 
 import pytest
-from conftest import FakeAns, publicar_tudo
+from conftest import FakeAns, gravar_manifesto, publicar_tudo
 
 from ans_fetcher import catalog, discover, fontes, listagem
 from ans_fetcher._catalog_base import DatasetEntry
@@ -680,6 +680,54 @@ def test_discover_acusa_o_zip_regional_com_nome_fora_do_padrao(
     (out / "benef-regiao" / "benef-regiao_ontem@20261207.zip").write_bytes(_zip("2512"))
     relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
     assert any("benef-regiao_ontem@20261207.zip" in a for a in relatorio.avisos)
+
+
+def test_discover_acusa_a_hora_do_nome_que_nao_e_a_do_arquivo_baixado(
+    servidor: FakeAns, cliente, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    pasta = out / "benef-regiao"
+    pasta.mkdir(parents=True)
+    zip_ = pasta / "benef-regiao_2026-12-07_0922@20261207.zip"
+    zip_.write_bytes(_zip("2512"))
+    gravar_manifesto(zip_, "2026-12-07T12:22:19Z")  # 09:22 locais: confere
+    em_dia = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert em_dia.avisos == []
+
+    gravar_manifesto(zip_, "2026-12-07T18:40:00Z")  # regravado depois da listagem
+    relatorio = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    (aviso,) = relatorio.avisos
+    assert "o nome diz 09:22" in aviso and "18:40 UTC" in aviso
+    assert relatorio.has_changes
+
+    gravar_manifesto(zip_, None)  # sem o Last-Modified: só não dá para conferir
+    sem = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    (aviso,) = sem.avisos
+    assert "não traz o Last-Modified" in aviso
+
+
+def test_discover_deixa_de_acusar_a_janela_quando_um_zip_posterior_assume(
+    servidor: FakeAns, cliente, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    pasta = out / "benef-regiao"
+    pasta.mkdir(parents=True)
+    (pasta / "benef-regiao_2026-12-07_0922@20261207.zip").write_bytes(
+        _zip("2512", "2603", "2606", "2609")
+    )
+    (pasta / "benef-regiao_2027-01-04_0900@20270104.zip").write_bytes(
+        _zip("2603", "2606", "2609", "2612")
+    )
+    reposto = pasta / "benef-regiao_2027-02-01_1530@20270201.zip"
+    reposto.write_bytes(_zip("2603", "2606", "2609"))
+    com = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert [a for a in com.avisos if "traz até" in a]
+
+    (pasta / "benef-regiao_2027-02-01_1800@20270201.zip").write_bytes(
+        _zip("2603", "2606", "2609", "2612")
+    )
+    sem = descobrir_mudancas(cliente, base=servidor.pda, hoje=HOJE, output=out)
+    assert sem.avisos == []  # o --fail-on-change deixa de ficar vermelho
 
 
 def test_discover_acusa_a_janela_que_anda_para_tras(
