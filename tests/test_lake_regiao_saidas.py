@@ -39,11 +39,18 @@ def _zip(*aamm: str) -> bytes:
 
 
 def _bruto(tmp_path: Path, **zips: bytes) -> Path:
-    """O bruto sob ``<tmp>/entrada/ans/`` (a auditoria quer ``<fonte>/<dataset>``)."""
+    """O bruto sob ``<tmp>/entrada/ans/`` (a auditoria quer ``<fonte>/<dataset>``).
+
+    Cada argumento é um ZIP: a chave é o dia da listagem (``2026_12_07``), que vira o
+    nome lógico ``benef-regiao_2026-12-07_0900`` e o carimbo ``@20261207``.
+    """
     pasta = tmp_path / "entrada" / SOURCE_ID / REGIAO
     pasta.mkdir(parents=True)
-    for carimbo, conteudo in zips.items():
-        (pasta / f"benef-regiao@{carimbo}.zip").write_bytes(conteudo)
+    for data, conteudo in zips.items():
+        iso = data.replace("_", "-")
+        (pasta / f"benef-regiao_{iso}_0900@{data.replace('_', '')}.zip").write_bytes(
+            conteudo
+        )
     return tmp_path / "entrada"
 
 
@@ -80,7 +87,7 @@ def _rodape(arquivo: Path) -> dict[str, str]:
 
 
 def test_cada_parquet_declara_as_saidas_do_zip(tmp_path: Path) -> None:
-    entrada = _bruto(tmp_path, **{"20261207": _zip("2512", "2603", "2606")})
+    entrada = _bruto(tmp_path, **{"2026_12_07": _zip("2512", "2603", "2606")})
     resultado = _converter(entrada, tmp_path / "lake")
     assert resultado.errors == [] and resultado.converted == 3
     esperado = sorted(
@@ -99,7 +106,7 @@ def test_auditoria_nao_acusa_versao_duplicada_do_zip_de_varios_trimestres(
     tmp_path: Path,
 ) -> None:
     """O caso real: um ZIP com quatro trimestres, um Parquet por trimestre."""
-    entrada = _bruto(tmp_path, **{"20261207": _zip("2512", "2603", "2606", "2609")})
+    entrada = _bruto(tmp_path, **{"2026_12_07": _zip("2512", "2603", "2606", "2609")})
     assert _converter(entrada, tmp_path / "lake").errors == []
     relatorio = _auditar(entrada, tmp_path / "lake")
     assert relatorio.findings == [] and relatorio.ok
@@ -109,8 +116,8 @@ def test_sem_a_declaracao_a_auditoria_acusa(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """O controle: a regra da auditoria é real, e é a declaração que a satisfaz."""
-    monkeypatch.setattr(lake, "_saidas_da_regiao", lambda _zip, _competencias: None)
-    entrada = _bruto(tmp_path, **{"20261207": _zip("2512", "2603")})
+    monkeypatch.setattr(lake, "_saidas_da_regiao", lambda _competencias: None)
+    entrada = _bruto(tmp_path, **{"2026_12_07": _zip("2512", "2603")})
     assert _converter(entrada, tmp_path / "lake").errors == []
     categorias = [f.category for f in _auditar(entrada, tmp_path / "lake").findings]
     assert categorias == ["versao_duplicada"]
@@ -122,25 +129,26 @@ def test_declara_a_uniao_dos_membros_do_zip_mesmo_os_que_outro_zip_assumiu(
     """O ZIP antigo declara os dois trimestres; o novo assume 2026-03 e 2026-06."""
     entrada = _bruto(
         tmp_path,
-        **{"20261101": _zip("2512", "2603"), "20261201": _zip("2603", "2606")},
+        **{"2026_11_01": _zip("2512", "2603"), "2026_12_01": _zip("2603", "2606")},
     )
     assert _converter(entrada, tmp_path / "lake").errors == []
-    # Sem auditar o lake aqui: o ZIP novo que deixa de trazer um trimestre antigo (a
-    # origem dele fica numa versão superada) é tratado em trabalho separado.
+    assert _auditar(entrada, tmp_path / "lake").ok
     base = tmp_path / "lake" / SOURCE_ID / REGIAO
     antigo = _rodape(base / "ano=2025" / "mes=12" / "benef-regiao.parquet")
-    assert antigo["quantilica.origin_file"] == "benef-regiao@20261101.zip"
+    assert (
+        antigo["quantilica.origin_file"] == "benef-regiao_2026-11-01_0900@20261101.zip"
+    )
     assert json.loads(antigo["quantilica.origin_outputs"]) == [
         "ano=2025/mes=12/benef-regiao",
         "ano=2026/mes=03/benef-regiao",
     ]
     novo = _rodape(base / "ano=2026" / "mes=06" / "benef-regiao.parquet")
-    assert novo["quantilica.origin_file"] == "benef-regiao@20261201.zip"
+    assert novo["quantilica.origin_file"] == "benef-regiao_2026-12-01_0900@20261201.zip"
 
 
 def test_zip_novo_nao_reconverte_o_que_o_antigo_ja_gravou(tmp_path: Path) -> None:
     """A declaração do ZIP antigo não muda quando chega o novo: o lake não é refeito."""
-    entrada = _bruto(tmp_path, **{"20261101": _zip("2512", "2603")})
+    entrada = _bruto(tmp_path, **{"2026_11_01": _zip("2512", "2603")})
     lake_dir = tmp_path / "lake"
     assert _converter(entrada, lake_dir).converted == 2
     arquivo = (
@@ -148,7 +156,9 @@ def test_zip_novo_nao_reconverte_o_que_o_antigo_ja_gravou(tmp_path: Path) -> Non
     )
     antes = arquivo.read_bytes()
     pasta = entrada / SOURCE_ID / REGIAO
-    (pasta / "benef-regiao@20261201.zip").write_bytes(_zip("2603", "2606"))
+    (pasta / "benef-regiao_2026-12-01_0900@20261201.zip").write_bytes(
+        _zip("2603", "2606")
+    )
     resultado = _converter(entrada, lake_dir)
     assert resultado.errors == []
     assert resultado.converted == 2  # 2026-03 e 2026-06, que passam ao ZIP novo
@@ -157,14 +167,12 @@ def test_zip_novo_nao_reconverte_o_que_o_antigo_ja_gravou(tmp_path: Path) -> Non
 
 
 def test_segunda_conversao_pula_tudo(tmp_path: Path) -> None:
-    entrada = _bruto(tmp_path, **{"20261207": _zip("2512", "2603")})
+    entrada = _bruto(tmp_path, **{"2026_12_07": _zip("2512", "2603")})
     _converter(entrada, tmp_path / "lake")
     de_novo = _converter(entrada, tmp_path / "lake")
     assert (de_novo.converted, de_novo.skipped, de_novo.errors) == (0, 2, [])
 
 
 def test_saidas_da_regiao_e_uniao_ordenada_sem_repeticao() -> None:
-    saidas = lake._saidas_da_regiao(
-        Path("benef-regiao@20261207.zip"), ["2026-06", "2025-12", "2026-06"]
-    )
+    saidas = lake._saidas_da_regiao(["2026-06", "2025-12", "2026-06"])
     assert saidas == ["ano=2025/mes=12/benef-regiao", "ano=2026/mes=06/benef-regiao"]

@@ -187,3 +187,165 @@ def test_check_diz_o_que_baixar_sem_baixar(
     sync(app, fake_ans, out)
     plano = app.check_datasets(entradas, out, workers=1)
     assert [i.action for i in plano.items] == ["skip-up-to-date"]
+
+
+# --- benef-regiao: cada ZIP regravado é um arquivo bruto novo ------------------------
+
+PASTA_REGIAO = "dados_de_beneficiarios_por_regiao_geografica"
+PATH_REGIAO = f"/FTP/PDA/{PASTA_REGIAO}/benef_regiao_geog.zip"
+REGIAO = "benef-regiao"
+
+
+def servir_regiao(
+    fake: FakeAns,
+    etag: str,
+    quando: tuple[int, ...],
+    corpo: bytes,
+) -> None:
+    """Serve o ZIP regional com o ``Last-Modified`` em UTC (``AAAA, MM, DD, H, M``)."""
+    fake.arquivo(PASTA_REGIAO, "benef_regiao_geog.zip", corpo, etag, quando)
+
+
+#: A listagem real mostra ``2026-12-07 09:22`` (hora local, UTC-3): 12:22 em UTC.
+UTC_0922 = (2026, 12, 7, 12, 22)
+
+
+def test_regiao_baixa_com_a_data_da_listagem_e_nao_baixa_de_novo(
+    app, fake_ans: FakeAns, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    zip_ = montar_zip({"tb_br_2512.csv": ler("regiao/tb_br_2512.csv")})
+    servir_regiao(fake_ans, '"r-1"', UTC_0922, zip_)
+
+    (baixados, _, erros), _ = sync(app, fake_ans, out, REGIAO)
+    assert (baixados, erros) == (1, [])
+    assert brutos(out, REGIAO) == ["benef-regiao_2026-12-07_0922@20261207.zip"]
+    assert fake_ans.count("GET", PATH_REGIAO) == 1
+
+    # o mesmo ZIP no servidor: o nome é o mesmo, nada é baixado
+    (_, _, erros), transferidos = sync(app, fake_ans, out, REGIAO)
+    assert erros == [] and transferidos == 0
+    assert brutos(out, REGIAO) == ["benef-regiao_2026-12-07_0922@20261207.zip"]
+    assert fake_ans.count("GET", PATH_REGIAO) == 1
+    plano = app.check_datasets(
+        list_datasets(REGIAO, client=app.client, base=fake_ans.pda), out, workers=1
+    )
+    assert [(i.id, i.action) for i in plano.items] == [
+        ("benef-regiao_2026-12-07_0922", "skip-up-to-date")
+    ]
+
+
+def test_regiao_regravada_pela_ans_vira_arquivo_novo_e_o_antigo_fica(
+    app, fake_ans: FakeAns, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    servir_regiao(
+        fake_ans,
+        '"r-1"',
+        UTC_0922,
+        montar_zip({"tb_br_2512.csv": b"a;b\n1;2\n"}),
+    )
+    sync(app, fake_ans, out, REGIAO)
+
+    pagina = fake_ans.pages[f"/FTP/PDA/{PASTA_REGIAO}/"]
+    fake_ans.pages[f"/FTP/PDA/{PASTA_REGIAO}/"] = pagina.replace(
+        "2026-12-07 09:22", "2027-03-05 08:10"
+    )
+    fake_ans.arquivo(
+        PASTA_REGIAO,
+        "benef_regiao_geog.zip",
+        montar_zip({"tb_br_2603.csv": b"a;b\n3;4\n"}),
+        '"r-2"',
+        (2027, 3, 5, 11, 10),  # 08:10 locais
+    )
+    (baixados, _, erros), _ = sync(app, fake_ans, out, REGIAO)
+
+    assert (baixados, erros) == (1, [])
+    assert brutos(out, REGIAO) == [
+        "benef-regiao_2026-12-07_0922@20261207.zip",
+        "benef-regiao_2027-03-05_0810@20270305.zip",
+    ]
+
+
+def test_regiao_regravacoes_no_mesmo_dia_sao_arquivos_distintos(
+    app, fake_ans: FakeAns, tmp_path: Path
+) -> None:
+    """O nome leva o dia e a hora da listagem: a regravação do mesmo dia é outro ZIP e
+    nada é sobrescrito, nem com o ``Last-Modified`` (UTC) já no dia seguinte."""
+    out = tmp_path / "raw"
+    primeiro = montar_zip({"tb_br_2512.csv": b"a;b\n1;2\n"})
+    servir_regiao(fake_ans, '"r-1"', UTC_0922, primeiro)
+    sync(app, fake_ans, out, REGIAO)
+
+    pagina = fake_ans.pages[f"/FTP/PDA/{PASTA_REGIAO}/"]
+    fake_ans.pages[f"/FTP/PDA/{PASTA_REGIAO}/"] = pagina.replace(
+        "2026-12-07 09:22", "2026-12-07 23:58"
+    )
+    segundo = montar_zip({"tb_br_2603.csv": b"a;b\n3;4\n"})
+    servir_regiao(fake_ans, '"r-2"', (2026, 12, 8, 2, 58), segundo)  # 23:58 locais
+
+    (baixados, _, erros), _ = sync(app, fake_ans, out, REGIAO)
+
+    assert (baixados, erros) == (1, [])
+    assert brutos(out, REGIAO) == [
+        "benef-regiao_2026-12-07_0922@20261207.zip",
+        "benef-regiao_2026-12-07_2358@20261208.zip",
+    ]
+    assert (
+        out / REGIAO / "benef-regiao_2026-12-07_0922@20261207.zip"
+    ).read_bytes() == (primeiro)
+
+
+def test_regiao_listagem_defasada_falha_a_entrada_e_nao_deixa_o_arquivo(
+    app, fake_ans: FakeAns, tmp_path: Path
+) -> None:
+    """A ANS regravou o ZIP depois que o catálogo leu a listagem (09:22): o conteúdo
+    baixado é das 15:40 (UTC 18:40) e cairia sob o nome das 09:22."""
+    out = tmp_path / "raw"
+    entradas = list_datasets(REGIAO, client=app.client, base=fake_ans.pda)
+    servir_regiao(fake_ans, '"r-2"', (2026, 12, 7, 18, 40), montar_zip({"a.csv": b"x"}))
+
+    (baixados, _, erros) = app.download_datasets(entradas, out, workers=1)
+
+    assert baixados == 0
+    ((eid, mensagem),) = erros
+    assert eid == "benef-regiao_2026-12-07_0922"
+    assert "o nome diz 09:22" in mensagem and "2026-12-07 18:40 UTC" in mensagem
+    assert brutos(out, REGIAO) == []  # o arquivo novo e o manifesto foram removidos
+    # a próxima coleta, com a listagem em dia, baixa sob o nome certo
+    fake_ans.pages[f"/FTP/PDA/{PASTA_REGIAO}/"] = fake_ans.pages[
+        f"/FTP/PDA/{PASTA_REGIAO}/"
+    ].replace("2026-12-07 09:22", "2026-12-07 15:40")
+    (baixados, _, erros), _ = sync(app, fake_ans, out, REGIAO)
+    assert (baixados, erros) == (1, [])
+    assert brutos(out, REGIAO) == ["benef-regiao_2026-12-07_1540@20261207.zip"]
+
+
+@pytest.mark.parametrize(
+    ("utc", "confere"),
+    [
+        ((2026, 12, 7, 12, 22), True),  # UTC-3
+        ((2026, 12, 7, 9, 22), True),  # servidor em UTC
+        ((2026, 12, 7, 17, 22), True),  # outro fuso, horas inteiras
+        ((2026, 12, 7, 12, 23), False),  # um minuto de diferença
+        ((2026, 12, 8, 12, 22), False),  # o mesmo minuto, no dia seguinte
+    ],
+)
+def test_regiao_hora_do_nome_confere_com_o_last_modified_a_menos_do_fuso(
+    app, fake_ans: FakeAns, tmp_path: Path, utc: tuple[int, ...], confere: bool
+) -> None:
+    servir_regiao(fake_ans, '"r-1"', utc, montar_zip({"a.csv": b"x"}))
+    (baixados, _, erros), _ = sync(app, fake_ans, tmp_path / "raw", REGIAO)
+    assert (baixados, erros == []) == ((1, True) if confere else (0, False))
+
+
+def test_zip_que_ja_existia_no_caminho_nao_e_apagado_pela_conferencia(
+    app, fake_ans: FakeAns, tmp_path: Path
+) -> None:
+    out = tmp_path / "raw"
+    servir_regiao(fake_ans, '"r-1"', UTC_0922, montar_zip({"a.csv": b"x"}))
+    sync(app, fake_ans, out, REGIAO)
+    servir_regiao(fake_ans, '"r-2"', (2026, 12, 7, 18, 40), montar_zip({"b.csv": b"y"}))
+    (baixados, _, erros), _ = sync(app, fake_ans, out, REGIAO)
+    assert baixados == 0 and len(erros) == 1
+    assert brutos(out, REGIAO) == ["benef-regiao_2026-12-07_0922@20261207.zip"]

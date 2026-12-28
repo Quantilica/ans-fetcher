@@ -5,6 +5,25 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+- **Muda o nome do arquivo bruto do `benef-regiao`.** O ZIP regional (`benef_regiao_geog.zip`, que a ANS regrava no mesmo nome com os quatro trimestres mais recentes) deixa de ser um nome lógico só (`benef-regiao@<carimbo>.zip`, em que só a versão mais nova era vigente) e passa a levar o dia e a hora do ZIP na listagem do servidor: `benef-regiao_AAAA-MM-DD_HHMM@<carimbo>.zip` (por exemplo, `benef-regiao_2026-12-07_0922@20261207.zip`). Cada ZIP recebido fica guardado para sempre como arquivo bruto próprio, inclusive a regravação do mesmo dia (a hora e o minuto evitam que duas regravações caiam no mesmo nome ou no mesmo caminho; o custo é uma cópia de cerca de 21 MB por regravação). O nome vem só da listagem (o campo de modificação do índice, na hora local do servidor), nunca do `Last-Modified` do `HEAD`, então o mesmo ZIP dá sempre o mesmo nome e um ZIP já baixado não é baixado de novo; uma listagem sem dia e hora legíveis para o ZIP é erro de listagem (`listing-error`), nunca nome chutado. O layout do lake não muda (`ano=AAAA/mes=MM/benef-regiao.parquet`).
+- O conversor do `benef-regiao` converte cada trimestre do ZIP mais novo (pela ordem do nome, não a do carimbo de coleta) que o contém, entre todos os ZIPs vigentes (um por nome lógico). O ZIP que não fornece nenhum trimestre (a mesma janela regravada) aparece no inventário como superado, sem erro. Um ZIP com o nome antigo, sem data, ainda é aceito, com aviso, como o ZIP mais antigo; um nome fora do padrão é erro. O trimestre cujo Parquet cita outro nome de ZIP (o bruto foi renomeado, ou um ZIP mais novo regravou o mesmo conteúdo), em qualquer parte da saída, é reconvertido na conversão seguinte, sem reconstruir o dataset.
+- A conferência "o lake tem um período que o bruto não traz mais", antes desligada para o `benef-regiao`, passa a valer: o trimestre que o lake já tem e que nenhum ZIP guardado traz é erro do dataset, com a causa, antes da auditoria.
+- `DatasetEntry` ganha o campo `day`; `entrada_benef_regiao` passa a receber a data e a hora da listagem. O dia é o token de partição e a hora e o minuto (`0922`) são o `slug`.
+
+- Todo Parquet avulso em `ano=*/mes=*` do `benef-regiao` (o que não é `benef-regiao.parquet` nem uma parte `benef-regiao-NNN.parquet`) é erro do dataset, com o caminho do arquivo e o que fazer; o conversor não o apaga. Um Parquet com o nome do ZIP, deixado ao lado da saída por um conversor de outra versão, duplicava as linhas do trimestre e passava na auditoria.
+- A conferência da hora do nome com o arquivo baixado: o minuto do `Last-Modified` do manifesto tem de coincidir com o `HHMM` do nome (as horas podem diferir pelo fuso). No `sync`, a entrada que não confere falha (o ZIP recém-gravado é removido, para a coleta seguinte lê-lo sob o nome certo); o conversor a acusa como erro do dataset e o `discover -o` como aviso; manifesto sem `Last-Modified` é só aviso.
+- O aviso de janela que anda para trás vale só enquanto o ZIP reposto ainda é a origem de algum trimestre em comum: um ZIP posterior com a janela certa o faz sumir (antes, ficava para sempre e mantinha o `--fail-on-change` do `discover` vermelho).
+
+### Adicionado
+- Regra de renomeação do bruto (`quantilica.renomeacoes`, `ans_fetcher.renomeacoes`): o ZIP regional já guardado, `benef-regiao@20261207.zip`, vira `benef-regiao_2026-12-07_0922@20261207.zip`. O dia e a hora são os que a listagem mostrava; um carimbo que a regra não conhece é erro, não nome deduzido.
+- `discover -o <bruto>` acusa, no campo `avisos` (`AVISO`), o ZIP regional com o nome antigo ou fora do padrão e o ZIP de nome mais novo cuja janela termina antes da de um ZIP de data anterior (a ANS repôs um ZIP antigo: os trimestres em comum passam a vir dele). O conversor devolve o mesmo aviso da janela. Uma listagem do ZIP regional sem dia e hora legíveis passa a ser um aviso do `discover`, em vez de derrubá-lo; o resto do relatório segue.
+
+### Corrigido
+- `benef-regiao`: o lake mantém o histórico de trimestres quando o ZIP da fonte deixa de trazer os antigos. Antes, o ZIP novo sem o trimestre mais antigo deixava o Parquet desse trimestre com origem numa versão superada, e a auditoria do lake acusava `origem_superada` e `versao_duplicada` (bloqueantes), o que impedia a fonte de publicar. Agora cada ZIP é vigente no seu nome, e a auditoria passa a cada build, na reconstrução do zero e com o ZIP regravado na mesma janela, inclusive no mesmo dia da listagem.
+
 ## [0.2.0] - 2026-12-27
 
 ### Adicionado

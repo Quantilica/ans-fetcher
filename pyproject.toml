@@ -57,10 +57,10 @@ ans = "ans_fetcher.plugin:app"
 ans = "ans_fetcher.lake:converter"
 
 
-# Só quando uma versão muda pasta, prefixo ou dataset_id do que já foi coletado: a regra
-# de renomeação sai na mesma versão (função renomear(caminho) em renomeacoes.py).
-# [project.entry-points."quantilica.renomeacoes"]
-# ans = "ans_fetcher.renomeacoes:renomear"
+# O benef-regiao passa a guardar cada ZIP regional com a data da listagem no nome: a regra
+# de renomeação do ZIP já guardado sai na mesma versão que grava os nomes novos.
+[project.entry-points."quantilica.renomeacoes"]
+ans = "ans_fetcher.renomeacoes:renomear"
 
 [dependency-groups]
 dev = [

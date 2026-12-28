@@ -270,9 +270,10 @@ def test_list_pede_cada_listagem_uma_vez_so(servidor: FakeAns) -> None:
     assert pedidos["/FTP/PDA/hc_ressarcimento_sus/"] == 1
     assert pedidos["/FTP/PDA/demonstracoes_contabeis/2007/"] == 1
     assert pedidos[f"/FTP/PDA/{PASTA_ICB}/202610/"] == 1
+    assert pedidos["/FTP/PDA/dados_de_beneficiarios_por_regiao_geografica/"] == 1
     assert (
-        sum(pedidos.values()) == 1 + 66 + 1 + 26 + 1 + 1
-    )  # ICB, demonstrações, NIP e HC
+        sum(pedidos.values()) == 1 + 66 + 1 + 26 + 1 + 1 + 1
+    )  # ICB, demonstrações, NIP, HC e a região (a data do ZIP vem da listagem)
 
 
 def test_sync_from_plan_de_noite_sem_arquivo_novo_e_parcial(

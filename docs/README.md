@@ -12,7 +12,7 @@ O `ans-fetcher` coleta os **dados abertos da ANS** (saúde suplementar: operador
 | `demonstracoes-contabeis` | Saldo de cada conta do Plano de Contas por operadora e trimestre | `demonstracoes_contabeis/AAAA/<ZIP do trimestre>` | 2001-T1 a 2026-T3 (103 ZIPs) | `ano=/trimestre=` | [demonstracoes-contabeis](datasets/demonstracoes-contabeis.md) |
 | `hc-ressarcimento` | Percentual histórico de cobrança do ressarcimento ao SUS | `hc_ressarcimento_sus/HC_AAAA.csv` | 2018-01 a 2026-11 (9 arquivos) | `ano=` | [hc-ressarcimento](datasets/hc-ressarcimento.md) |
 | `nip` | Demandas dos consumidores (NIP) | `demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-AAAA.csv` | 2011 a 2026 (16 arquivos) | `ano=` | [nip](datasets/nip.md) |
-| `benef-regiao` | Beneficiários por região geográfica | `dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` | 2025-12 a 2026-09 (4 trimestres no ZIP) | `ano=/mes=` | [benef-regiao](datasets/benef-regiao.md) |
+| `benef-regiao` | Beneficiários por região geográfica | `dados_de_beneficiarios_por_regiao_geografica/benef_regiao_geog.zip` (guardado como `benef-regiao_<dia>_<hora da listagem>@<carimbo>.zip`) | 2025-12 a 2026-09 (4 trimestres no ZIP) | `ano=/mes=` | [benef-regiao](datasets/benef-regiao.md) |
 
 **Fica de fora desta versão** (existe na fonte e não é coletado):
 

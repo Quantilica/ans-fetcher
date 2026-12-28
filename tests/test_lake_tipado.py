@@ -120,7 +120,7 @@ def _montar_bruto(raiz: Path) -> Path:
             "tb_br_2603.csv": ler("regiao/tb_br_2603.csv"),
         }
     )
-    _grava(raiz, "benef-regiao", "benef-regiao@20261207.zip", regiao)
+    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07_0922@20261207.zip", regiao)
     return raiz
 
 
@@ -581,7 +581,12 @@ def test_coluna_nova_na_fonte_derruba_so_o_arquivo(tmp_path: Path) -> None:
 
 def test_zip_ilegivel_da_regiao_e_erro_do_arquivo(tmp_path: Path) -> None:
     raiz = tmp_path / "raw"
-    _grava(raiz, "benef-regiao", "benef-regiao@20261207.zip", b"isto nao e um zip")
+    _grava(
+        raiz,
+        "benef-regiao",
+        "benef-regiao_2026-12-07_0922@20261207.zip",
+        b"isto nao e um zip",
+    )
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=["benef-regiao"])
     assert resultado.converted == 0
     assert any("ZIP ilegível" in e for e in resultado.errors)
@@ -595,11 +600,12 @@ def test_membro_desconhecido_do_zip_regional_e_erro_do_dataset(tmp_path: Path) -
             "tb_br_202612.csv": ler("regiao/tb_br_2512.csv"),
         }
     )
-    _grava(raiz, "benef-regiao", "benef-regiao@20261207.zip", zip_)
+    _grava(raiz, "benef-regiao", "benef-regiao_2026-12-07_0922@20261207.zip", zip_)
     resultado = converter.convert(raiz, tmp_path / "lake", datasets=["benef-regiao"])
     assert resultado.converted == 1 and resultado.warnings == []
     (erro,) = resultado.errors
-    assert "benef-regiao@20261207.zip: membro tb_br_202612.csv não segue o nome" in erro
+    nome = "benef-regiao_2026-12-07_0922@20261207.zip"
+    assert f"{nome}: membro tb_br_202612.csv não segue o nome" in erro
 
 
 def test_so_a_versao_vigente_converte_e_o_inventario_diz_o_resto(
@@ -661,6 +667,11 @@ def test_arrow_do_contrato_bate_com_o_parquet(lake: Path) -> None:
 
 # --- benef-regiao: o ZIP novo não traz mais os trimestres antigos ---------------------
 
+# Um nome lógico por dia e hora da listagem (``benef-regiao_AAAA-MM-DD_HHMM``).
+ZIP_OUT = "benef-regiao_2026-10-01_0900@20261001.zip"
+ZIP_NOV = "benef-regiao_2026-11-01_0900@20261101.zip"
+ZIP_DEZ = "benef-regiao_2026-12-01_0900@20261201.zip"
+
 
 def _zip_regiao(*trimestres: str) -> bytes:
     """Um ZIP regional sintético: cada trimestre com linhas próprias (aaaa-mm no
@@ -690,14 +701,10 @@ def _parquets(lake: Path) -> dict[str, tuple[str, int]]:
 def test_regiao_lake_incremental_e_do_zero_ficam_iguais(tmp_path: Path) -> None:
     """v1 traz 2512 e 2603; v2, 2603 e 2606. O lake reconstruído guarda os três."""
     raiz = tmp_path / "raw"
-    _grava(
-        raiz, "benef-regiao", "benef-regiao@20261101.zip", _zip_regiao("2512", "2603")
-    )
+    _grava(raiz, "benef-regiao", ZIP_NOV, _zip_regiao("2512", "2603"))
     incremental = tmp_path / "incremental"
     assert converter.convert(raiz, incremental, datasets=["benef-regiao"]).errors == []
-    _grava(
-        raiz, "benef-regiao", "benef-regiao@20261201.zip", _zip_regiao("2603", "2606")
-    )
+    _grava(raiz, "benef-regiao", ZIP_DEZ, _zip_regiao("2603", "2606"))
     assert converter.convert(raiz, incremental, datasets=["benef-regiao"]).errors == []
     do_zero = tmp_path / "do-zero"
     assert converter.convert(raiz, do_zero, datasets=["benef-regiao"]).errors == []
@@ -714,9 +721,9 @@ def test_regiao_lake_incremental_e_do_zero_ficam_iguais(tmp_path: Path) -> None:
 
     origem = {k: v[0] for k, v in _parquets(do_zero).items()}
     assert origem == {
-        "ano=2025/mes=12": sha("benef-regiao@20261101.zip"),
-        "ano=2026/mes=03": sha("benef-regiao@20261201.zip"),
-        "ano=2026/mes=06": sha("benef-regiao@20261201.zip"),
+        "ano=2025/mes=12": sha(ZIP_NOV),
+        "ano=2026/mes=03": sha(ZIP_DEZ),
+        "ano=2026/mes=06": sha(ZIP_DEZ),
     }
 
 
@@ -724,19 +731,13 @@ def test_regiao_inventario_marca_superado_so_o_zip_sem_trimestre_proprio(
     tmp_path: Path,
 ) -> None:
     raiz = tmp_path / "raw"
-    _grava(raiz, "benef-regiao", "benef-regiao@20261001.zip", _zip_regiao("2603"))
-    _grava(
-        raiz, "benef-regiao", "benef-regiao@20261101.zip", _zip_regiao("2512", "2603")
-    )
-    _grava(
-        raiz, "benef-regiao", "benef-regiao@20261201.zip", _zip_regiao("2603", "2606")
-    )
+    _grava(raiz, "benef-regiao", ZIP_OUT, _zip_regiao("2603"))
+    _grava(raiz, "benef-regiao", ZIP_NOV, _zip_regiao("2512", "2603"))
+    _grava(raiz, "benef-regiao", ZIP_DEZ, _zip_regiao("2603", "2606"))
     plano = {p.path.name: p for p in converter.inventory(raiz)}
-    assert plano["benef-regiao@20261001.zip"].skip_reason == "superado"  # só tem 2603
-    assert (
-        plano["benef-regiao@20261101.zip"].dataset == "benef-regiao"
-    )  # único com 2512
-    assert plano["benef-regiao@20261201.zip"].dataset == "benef-regiao"
+    assert plano[ZIP_OUT].skip_reason == "superado"  # só tem 2603, que o de dez. assume
+    assert plano[ZIP_NOV].dataset == "benef-regiao"  # único com 2512
+    assert plano[ZIP_DEZ].dataset == "benef-regiao"
 
 
 # --- demonstrações: a data tem de cair no 1º dia do trimestre da partição -------------

@@ -36,9 +36,9 @@ LISTAGENS = FIXTURES / "listagens"
 MEMBRO_ICB = "pda-024-icb-AC-2026_10.csv"
 
 
-def http_date(year: int, month: int, day: int) -> str:
-    """``Last-Modified`` de meio-dia UTC no formato HTTP."""
-    moment = dt.datetime(year, month, day, 12, 0, tzinfo=dt.UTC)
+def http_date(year: int, month: int, day: int, hour: int = 12, minute: int = 0) -> str:
+    """``Last-Modified`` UTC no formato HTTP (meio-dia, se não se diz a hora)."""
+    moment = dt.datetime(year, month, day, hour, minute, tzinfo=dt.UTC)
     return email.utils.format_datetime(moment, usegmt=True)
 
 
@@ -167,7 +167,7 @@ class FakeAns:
         self.pages[caminho] = (LISTAGENS / arquivo).read_text(encoding="latin-1")
 
     def arquivo(
-        self, pasta: str, nome: str, corpo: bytes, etag: str, dia: tuple[int, int, int]
+        self, pasta: str, nome: str, corpo: bytes, etag: str, dia: tuple[int, ...]
     ) -> str:
         """Serve ``corpo`` em ``/FTP/PDA/<pasta>/<nome>``; devolve o caminho."""
         caminho = f"/FTP/PDA/{pasta}/{nome}" if pasta else f"/FTP/PDA/{nome}"
@@ -366,3 +366,31 @@ def escrever_bruto(tmp_path: Path) -> Callable[..., Path]:
         return raiz
 
     return escrever
+
+
+def gravar_manifesto(arquivo: Path, last_modified: str | None) -> None:
+    """Grava ao lado de ``arquivo`` o manifesto de um download.
+
+    ``last_modified`` é o ``Last-Modified`` em UTC (``AAAA-MM-DDTHH:MM:SSZ``); sem ele,
+    o manifesto não traz a data da fonte.
+    """
+    import json
+
+    meta = {"modified_source": "header"} if last_modified else {}
+    if last_modified:
+        meta["last_modified"] = last_modified
+    manifesto = {
+        "manifest_version": 2,
+        "path": str(arquivo),
+        "dataset_id": arquivo.parent.name,
+        "source_id": "ans",
+        "producer": "ans",
+        "url": "http://127.0.0.1/benef_regiao_geog.zip",
+        "sha256": "0" * 64,
+        "size_bytes": arquivo.stat().st_size,
+        "fetched_at": "2026-12-27T14:41:18Z",
+        "source_meta": meta,
+    }
+    arquivo.with_name(arquivo.name + ".manifest.json").write_text(
+        json.dumps(manifesto), encoding="utf-8"
+    )

@@ -30,6 +30,7 @@ class DatasetEntry:
     year: int | None = None
     quarter: int | None = None
     month: int | None = None
+    day: int | None = None
     uf: str | None = None
     slug: str | None = None
 
@@ -50,7 +51,8 @@ def make_entry(
     """Monta a entrada cujo ``id`` sai da pasta, da partição e do ``slug``.
 
     ``periodo`` traz as chaves de partição do arquivo (``year``, ``quarter``, ``month``,
-    ``uf``); sem ela, o arquivo não tem partição (um CSV que a fonte regera no lugar).
+    ``day``, ``uf``); sem ela, o arquivo não tem partição (um CSV que a fonte regera no
+    lugar).
     """
     p = {k: v for k, v in (periodo or {}).items() if v is not None}
     return DatasetEntry(
@@ -63,5 +65,6 @@ def make_entry(
         year=cast("int | None", p.get("year")),
         quarter=cast("int | None", p.get("quarter")),
         month=cast("int | None", p.get("month")),
+        day=cast("int | None", p.get("day")),
         uf=cast("str | None", p.get("uf")),
     )
