@@ -17,7 +17,7 @@ tipo = "date"
 formato = ["ymd", "dmy"]
 obrigatoria = true
 chave_cruzamento = true
-descricao = "Competência do trimestre dos dados (DIOPS) da operadora, como o primeiro dia do trimestre (1º de janeiro, abril, julho ou outubro). A fonte a escreve de três jeitos (`AAAA-MM-DD`, `DD/MM/AAAA` e `AAAA/MM/DD`, com e sem aspas); o contrato lê os três."
+descricao = "Competência do trimestre dos dados (DIOPS) da operadora, como o primeiro dia do trimestre (1º de janeiro, abril, julho ou outubro). A fonte a escreve de três jeitos (`AAAA-MM-DD`, `DD/MM/AAAA` e `AAAA/MM/DD`, com e sem aspas); o contrato lê os três. O ZIP de `2018-T2` termina com 155.525 linhas inteiramente vazias (`;;;;`): a fonte as publica assim e o conversor as grava como linhas nulas, então só nesse trimestre a coluna tem nulos. `obrigatoria` exige a coluna no arquivo, não valor em cada linha."
 
 [[coluna]]
 nome = "registro_operadora"
