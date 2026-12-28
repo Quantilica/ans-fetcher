@@ -8,7 +8,7 @@
   ],
   "colunas": [
     {
-      "nome": "data_referencia",
+      "nome": "competencia",
       "tipos": [
         "date32[day]"
       ]
@@ -38,7 +38,7 @@
       ]
     },
     {
-      "nome": "data_carga",
+      "nome": "data_hora_carga",
       "tipos": [
         "timestamp[us]"
       ]

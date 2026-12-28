@@ -13,7 +13,7 @@ dataset:
   granularidade: {espacial: "município de domicílio do beneficiário e do atendimento", temporal: "dia da abertura da demanda"}
   formato_bruto: "um CSV por ano (`pda-013-demandas_dos_consumidores_nip-<AAAA>.csv`); UTF-8, ponto e vírgula, textos entre aspas, números sem aspas, LF; o mesmo cabeçalho de 27 colunas nos 16 anos"
   lake: {estado: convertido, particoes: [ano], chave: [numero_demanda], colunas: 27}
-  unidades_de_medida: {ano_referencia: "ano", mes_referencia: "mês", idade_beneficiario: "anos"}
+  unidades_de_medida: {ano_abertura_demanda: "ano", mes_abertura_demanda: "mês", idade_beneficiario: "anos"}
   dados_pessoais:
     - {coluna: idade_beneficiario, categoria: "idade do beneficiário na abertura da demanda (a ANS a calcula da data de nascimento, que não publica)"}
     - {coluna: sexo_beneficiario, categoria: "sexo do beneficiário (quase-identificador)"}
@@ -50,7 +50,7 @@ Cada vez que um consumidor aciona a ANS contra a negativa de cobertura ou o aten
 | Partições | `ano` |
 | Chave | `numero_demanda` |
 | Colunas | 27 |
-| Unidades de medida | `ano_referencia`: ano; `mes_referencia`: mês; `idade_beneficiario`: anos |
+| Unidades de medida | `ano_abertura_demanda`: ano; `mes_abertura_demanda`: mês; `idade_beneficiario`: anos |
 | Dados pessoais | `idade_beneficiario` (idade do beneficiário na abertura da demanda (a ANS a calcula da data de nascimento, que não publica)); `sexo_beneficiario` (sexo do beneficiário (quase-identificador)); `uf_beneficiario` (UF de domicílio do beneficiário (quase-identificador)); `municipio_beneficiario` (município de domicílio do beneficiário (quase-identificador)) |
 | Eras | nenhuma |
 | Revisado em | 2026-12-26 |
@@ -74,8 +74,8 @@ Cada vez que um consumidor aciona a ANS contra a negativa de cobertura ou o aten
 |---|---|---|---|---|---|
 | `numero_demanda` | `NR_DEMANDA` | inteiro | Identificador único da demanda na ANS. É a chave do dataset. | — | 2011 a 2026 |
 | `data_abertura_demanda` | `DT_ABERTURA_DEMANDA` | data | Data em que a demanda foi registrada na ANS. | — | 2011 a 2026 |
-| `ano_referencia` | `ANO_REFERENCIA` | inteiro | Ano de referência do registro da demanda (o do arquivo). | ano | 2011 a 2026 |
-| `mes_referencia` | `MES_REFERENCIA` | inteiro | Mês de referência do registro da demanda, de 1 a 12. | mês | 2011 a 2026 |
+| `ano_abertura_demanda` | `ANO_REFERENCIA` | inteiro | Ano em que a demanda foi registrada na ANS: é o ano de `data_abertura_demanda` (e o do arquivo). A fonte o chama `ANO_REFERENCIA`. | ano | 2011 a 2026 |
+| `mes_abertura_demanda` | `MES_REFERENCIA` | inteiro | Mês, de 1 a 12, em que a demanda foi registrada na ANS: é o mês de `data_abertura_demanda`. A fonte o chama `MES_REFERENCIA`. | mês | 2011 a 2026 |
 | `situacao_demanda` | `SITUACAO_DEMANDA` | texto | Último evento realizado na demanda (cerca de 40 valores, que mudam ao longo dos anos). | — | 2011 a 2026 |
 | `forma_contato_ans` | `FORMA_CONTATO_ANS` | texto | Meio pelo qual a demanda chegou à ANS (`Telefone`, `Site`, `E-Mail`, `Carta/Ofício`...). | — | 2011 a 2026 |
 | `assunto` | `ASSUNTO` | texto | Classificação da demanda na árvore temática da ANS (eixo >> tema >> subtema >> divisão), concatenada. | — | 2011 a 2026 |
@@ -102,7 +102,7 @@ Cada vez que um consumidor aciona a ANS contra a negativa de cobertura ou o aten
 
 ## No lake
 
-- Dataset `nip`, particionado por `ano=` (do nome do arquivo bruto), um Parquet por ano. A coluna `ano_referencia` repete o ano da fonte.
+- Dataset `nip`, particionado por `ano=` (do nome do arquivo bruto), um Parquet por ano. As colunas `ano_abertura_demanda` e `mes_abertura_demanda` (`ANO_REFERENCIA` e `MES_REFERENCIA` na fonte) são o ano e o mês de `data_abertura_demanda` em todas as linhas medidas, e o ano repete a partição `ano=`.
 - Tipos pelo contrato (`contratos/nip.columns.toml`): `numero_demanda` `int64`; datas como data; idade e mês `int32`; `registro_operadora` texto de 6 dígitos (a fonte omite o zero à esquerda em algumas linhas); `codigo_municipio_local_atendimento_ibge_6_digitos` texto de 6 dígitos; o resto texto aparado (`municipio_local_atendimento` vem da fonte preenchido com espaços até 100 caracteres).
 - **Dado pessoal:** a fonte publica a idade, o sexo, a UF e o município de domicílio do beneficiário em cada demanda. O lake os espelha como vieram e os marca no contrato. A data de nascimento **não** é publicada (a ANS publica a idade calculada).
 

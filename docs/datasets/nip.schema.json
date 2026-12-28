@@ -23,7 +23,7 @@
       "periodo_fim": "2026"
     },
     {
-      "nome": "ano_referencia",
+      "nome": "ano_abertura_demanda",
       "tipos": [
         "int32"
       ],
@@ -31,7 +31,7 @@
       "periodo_fim": "2026"
     },
     {
-      "nome": "mes_referencia",
+      "nome": "mes_abertura_demanda",
       "tipos": [
         "int32"
       ],
