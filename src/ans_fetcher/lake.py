@@ -44,7 +44,7 @@ segue em ``ano=AAAA/mes=MM/benef-regiao.parquet`` (a chave de saída é fixa, n�
 do ZIP). O nome antigo, sem data (``benef-regiao@20261207.zip``), ainda é aceito, com
 aviso, como o ZIP mais antigo. Um trimestre que o lake tem e nenhum ZIP guardado traz é
 erro do dataset. As demonstrações contábeis têm ainda uma conferência:
-``data_referencia`` tem de ser o 1º dia do
+``competencia`` tem de ser o 1º dia do
 trimestre da partição, ou o arquivo falha (uma grafia de data com dia e mês trocados
 daria uma data válida e errada). O CEP da Cadop tem 8 dígitos; um CEP com menos de 7 é
 truncado e vira nulo.
@@ -505,7 +505,7 @@ def _origem_difere(dataset_dir: Path, competencia: str, zip_nome: str) -> bool:
 
 
 def _conferir_trimestres(raiz: Path, lake_dir: Path, resultado: ConvertResult) -> None:
-    """Confere que ``data_referencia`` cai no 1º dia do trimestre da partição.
+    """Confere que ``competencia`` cai no 1º dia do trimestre da partição.
 
     O CSV das demonstrações escreve a data de três jeitos (``AAAA-MM-DD``,
     ``DD/MM/AAAA`` e ``AAAA/MM/DD``); uma grafia que o contrato leia com o dia e o mês
@@ -530,16 +530,14 @@ def _conferir_trimestres(raiz: Path, lake_dir: Path, resultado: ConvertResult) -
         )
         if not parquet.is_file():
             continue
-        coluna = pl.read_parquet(parquet, columns=["data_referencia"])[
-            "data_referencia"
-        ]
+        coluna = pl.read_parquet(parquet, columns=["competencia"])["competencia"]
         menor, maior = coluna.min(), coluna.max()
         if menor != esperado or maior != esperado:
             parquet.unlink()
             if resultado.converted:
                 resultado.converted -= 1
             resultado.errors.append(
-                f"{path.name}: data_referencia de {menor} a {maior}, esperado "
+                f"{path.name}: competencia de {menor} a {maior}, esperado "
                 f"{esperado} (1º dia de T{tri}/{ano}): grafia de data trocada?"
             )
 

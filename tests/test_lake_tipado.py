@@ -377,9 +377,7 @@ def test_demonstracoes_linhas_por_era(
     df = _ler(lake, "demonstracoes-contabeis", f"ano={ano}", f"trimestre=T{tri}")
     assert df.height == _linhas(arquivo[0])
     # a data é sempre o primeiro dia do trimestre, qualquer que seja o formato da fonte
-    assert df["data_referencia"].unique().to_list() == [
-        dt.date(ano, (tri - 1) * 3 + 1, 1)
-    ]
+    assert df["competencia"].unique().to_list() == [dt.date(ano, (tri - 1) * 3 + 1, 1)]
     assert df.schema["saldo_final"] == pl.Decimal(18, 2)
     assert df["registro_operadora"].str.len_chars().unique().to_list() == [6]
 
@@ -390,11 +388,13 @@ def test_demonstracoes_era_de_5_colunas_nao_tem_saldo_inicial(lake: Path) -> Non
     assert "saldo_inicial" not in pq.read_schema(antigo).names
     assert json.loads(_rodape(antigo)["quantilica.missing_columns"]) == [
         "saldo_inicial",
-        "data_carga",
+        "data_hora_carga",
     ]
     novo = next((base / "ano=2026").rglob("*.parquet"))
     assert "saldo_inicial" in pq.read_schema(novo).names
-    assert json.loads(_rodape(novo)["quantilica.missing_columns"]) == ["data_carga"]
+    assert json.loads(_rodape(novo)["quantilica.missing_columns"]) == [
+        "data_hora_carga"
+    ]
 
 
 def test_demonstracoes_latin1_e_utf8_sem_mojibake(lake: Path) -> None:
@@ -430,8 +430,8 @@ def test_demonstracoes_registro_sem_zeros_a_esquerda_e_completado(lake: Path) ->
 
 def test_demonstracoes_dt_carga_so_existe_em_2017_t3(lake: Path) -> None:
     df = _ler(lake, "demonstracoes-contabeis", "ano=2017", "trimestre=T3")
-    assert df.schema["data_carga"] == pl.Datetime
-    assert df["data_carga"].unique().to_list() == [
+    assert df.schema["data_hora_carga"] == pl.Datetime
+    assert df["data_hora_carga"].unique().to_list() == [
         dt.datetime(2017, 11, 21, 14, 15, 24)
     ]
 
@@ -743,7 +743,7 @@ def test_regiao_inventario_marca_superado_so_o_zip_sem_trimestre_proprio(
 # --- demonstrações: a data tem de cair no 1º dia do trimestre da partição -------------
 
 
-def test_data_referencia_fora_do_primeiro_dia_do_trimestre_falha(
+def test_competencia_fora_do_primeiro_dia_do_trimestre_falha(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Uma grafia com dia e mês trocados dá data válida e errada: o arquivo falha."""
@@ -781,7 +781,7 @@ def test_data_referencia_fora_do_primeiro_dia_do_trimestre_falha(
     assert resultado.converted == 1
 
 
-def test_data_referencia_de_outro_trimestre_tambem_falha(tmp_path: Path) -> None:
+def test_competencia_de_outro_trimestre_tambem_falha(tmp_path: Path) -> None:
     """``01/04/2007`` num arquivo de 2007-T1: data válida, trimestre errado."""
     raiz = tmp_path / "raw"
     csv = ler("dc/1T2007.csv").replace(b"01/01/2007", b"01/04/2007")
@@ -795,6 +795,42 @@ def test_data_referencia_de_outro_trimestre_tambem_falha(tmp_path: Path) -> None
         raiz, tmp_path / "lake", datasets=["demonstracoes-contabeis"]
     )
     assert len(resultado.errors) == 1 and "2007-04-01" in resultado.errors[0]
+
+
+# --- colunas renomeadas: o contrato e o Parquet saem com o nome novo -----------------
+
+
+@pytest.mark.parametrize(
+    ("dataset", "antigo", "novo", "particao"),
+    [
+        ("demonstracoes-contabeis", "data_referencia", "competencia", ("ano=2026",)),
+        (
+            "demonstracoes-contabeis",
+            "data_carga",
+            "data_hora_carga",
+            ("ano=2017", "trimestre=T3"),
+        ),
+        ("nip", "ano_referencia", "ano_abertura_demanda", ("ano=2026",)),
+        ("nip", "mes_referencia", "mes_abertura_demanda", ("ano=2026",)),
+    ],
+)
+def test_coluna_renomeada_sai_com_o_nome_novo(
+    lake: Path, dataset: str, antigo: str, novo: str, particao: tuple[str, ...]
+) -> None:
+    nomes = {f.name for f in contrato(dataset).fields}
+    assert novo in nomes and antigo not in nomes
+    df = _ler(lake, dataset, *particao)
+    assert novo in df.columns and antigo not in df.columns
+    assert df[novo].null_count() == 0
+
+
+def test_nip_ano_e_mes_da_abertura_batem_com_a_data_de_abertura(lake: Path) -> None:
+    df = _ler(lake, "nip", "ano=2026")
+    assert df.schema["ano_abertura_demanda"] == pl.Int32
+    assert df.schema["mes_abertura_demanda"] == pl.Int32
+    abertura = df["data_abertura_demanda"]
+    assert df["ano_abertura_demanda"].to_list() == abertura.dt.year().to_list()
+    assert df["mes_abertura_demanda"].to_list() == abertura.dt.month().to_list()
 
 
 # --- ICB: o mês é um grupo; incompleto não fica publicado pela metade ----------------

@@ -7,7 +7,7 @@
 
 [dataset]
 id = "nip"
-contract_version = 2
+contract_version = 3
 colunas_extras = "erro"
 
 [[coluna]]
@@ -27,20 +27,20 @@ obrigatoria = true
 descricao = "Data em que a demanda foi registrada na ANS."
 
 [[coluna]]
-nome = "ano_referencia"
+nome = "ano_abertura_demanda"
 nome_na_fonte = ["ANO_REFERENCIA"]
 tipo = "int32"
 unidade = "ano"
 obrigatoria = true
-descricao = "Ano de referência do registro da demanda (o do arquivo)."
+descricao = "Ano em que a demanda foi registrada na ANS: é o ano de `data_abertura_demanda` (e o do arquivo). A fonte o chama `ANO_REFERENCIA`."
 
 [[coluna]]
-nome = "mes_referencia"
+nome = "mes_abertura_demanda"
 nome_na_fonte = ["MES_REFERENCIA"]
 tipo = "int32"
 unidade = "mês"
 obrigatoria = true
-descricao = "Mês de referência do registro da demanda, de 1 a 12."
+descricao = "Mês, de 1 a 12, em que a demanda foi registrada na ANS: é o mês de `data_abertura_demanda`. A fonte o chama `MES_REFERENCIA`."
 
 [[coluna]]
 nome = "situacao_demanda"

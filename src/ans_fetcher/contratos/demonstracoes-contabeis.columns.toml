@@ -7,17 +7,17 @@
 
 [dataset]
 id = "demonstracoes-contabeis"
-contract_version = 2
+contract_version = 3
 colunas_extras = "erro"
 
 [[coluna]]
-nome = "data_referencia"
+nome = "competencia"
 nome_na_fonte = ["DATA"]
 tipo = "date"
 formato = ["ymd", "dmy"]
 obrigatoria = true
 chave_cruzamento = true
-descricao = "Data do início do trimestre dos dados (DIOPS) da operadora, o primeiro dia do trimestre. A fonte a escreve de três jeitos (`AAAA-MM-DD`, `DD/MM/AAAA` e `AAAA/MM/DD`, com e sem aspas); o contrato lê os três."
+descricao = "Competência do trimestre dos dados (DIOPS) da operadora, como o primeiro dia do trimestre (1º de janeiro, abril, julho ou outubro). A fonte a escreve de três jeitos (`AAAA-MM-DD`, `DD/MM/AAAA` e `AAAA/MM/DD`, com e sem aspas); o contrato lê os três."
 
 [[coluna]]
 nome = "registro_operadora"
@@ -63,7 +63,7 @@ obrigatoria = true
 descricao = "Saldo final da conta no trimestre, em reais (negativo para saldo credor ou dedutivo, com vírgula decimal)."
 
 [[coluna]]
-nome = "data_carga"
+nome = "data_hora_carga"
 nome_na_fonte = ["DT_CARGA"]
 tipo = "timestamp"
 formato = "dmy_hms"
