@@ -5,7 +5,7 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [0.4.0] - 2026-12-29
 
 ### Alterado
 - **BREAKING (para quem lê o lake): quatro colunas mudam de nome.** Em `demonstracoes-contabeis`, `data_referencia` vira `competencia` (é sempre o primeiro dia do trimestre, como já é a `competencia` do `benef-regiao`) e `data_carga` vira `data_hora_carga` (é um instante com hora, e só o arquivo de 2017-T3 a traz). No `nip`, `ano_referencia` vira `ano_abertura_demanda` e `mes_referencia` vira `mes_abertura_demanda` (são o ano e o mês de `data_abertura_demanda` em todas as linhas; `ano` colidiria com a partição `ano=`). Os tipos e os valores não mudam, nem o `nome_na_fonte`. `contract_version` sobe a 3 nos dois datasets, o que reconverte todos os arquivos deles no próximo build; um lake gerado antes precisa ser reconstruído nesses dois datasets, e consultas que citam os nomes antigos passam a citar os novos. A `data_carga` do `icb-beneficiarios` (uma data) e os demais datasets não mudam.
